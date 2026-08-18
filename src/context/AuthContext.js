@@ -1,63 +1,15 @@
 import React, { createContext, useState, useEffect, useCallback } from "react";
+import { stopNotificationSound } from "../utils/notificationSound";
 
 export const AuthContext = createContext();
 
 const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
-// ─── Hardcoded credentials for Admin / Delivery (no backend needed) ───
-const STATIC_USERS = [
-  // ── Admin accounts ──
-  {
-    id: "admin-001",
-    name: "Admin",
-    email: "admin@sgs.com",
-    password: "admin123",
-    role: "admin",
-  },
-  {
-    id: "admin-002",
-    name: "Admin 2",
-    email: "admin2@sgs.com",
-    password: "admin123",
-    role: "admin",
-  },
-  {
-    id: "admin-003",
-    name: "Pavan",
-    email: "pavan@sgs.com",
-    password: "pavan123",
-    role: "admin",
-  },
-  // ── Delivery partner accounts ──
-  {
-    id: "delivery-001",
-    name: "Delivery Partner 1",
-    email: "delivery1@sgs.com",
-    password: "delivery123",
-    role: "delivery",
-  },
-  {
-    id: "delivery-002",
-    name: "Delivery Partner 2",
-    email: "delivery2@sgs.com",
-    password: "delivery123",
-    role: "delivery",
-  },
-  {
-    id: "delivery-003",
-    name: "Delivery Partner 3",
-    email: "delivery3@sgs.com",
-    password: "delivery123",
-    role: "delivery",
-  },
-  {
-    id: "delivery-004",
-    name: "Delivery Partner 4",
-    email: "delivery4@sgs.com",
-    password: "delivery123",
-    role: "delivery",
-  },
-];
+// ─── STATIC_USERS has been REMOVED ───────────────────────────────────────────
+// Admin/delivery credentials are now validated server-side via env variables.
+// Authentication for ALL roles (admin, delivery, customer) goes through the
+// backend API which issues a signed JWT. No passwords in frontend source.
+// ─────────────────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
@@ -70,10 +22,9 @@ export function AuthProvider({ children }) {
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showCustomerAuthModal, setShowCustomerAuthModal] = useState(false);
   const [loading, setLoading] = useState(false);
-  // authLoading = true while we verify the token on initial page load
   const [authLoading, setAuthLoading] = useState(true);
 
-  // Delivery setup state
+  // Delivery setup state (preserved from original)
   const [showDeliverySetup, setShowDeliverySetup] = useState(false);
   const [pendingDeliveryLogin, setPendingDeliveryLogin] = useState(null);
 
@@ -101,13 +52,7 @@ export function AuthProvider({ children }) {
 
       const parsed = JSON.parse(savedUser);
 
-      // Admin/delivery users use STATIC_USERS — no backend verification needed
-      if (parsed.role === "admin" || parsed.role === "delivery") {
-        setAuthLoading(false);
-        return;
-      }
-
-      // Customer users — verify JWT with backend
+      // All roles (admin, delivery, customer) now verify via backend JWT
       try {
         const res = await fetch(`${API_URL}/auth/me`, {
           headers: { Authorization: `Bearer ${savedToken}` },
@@ -116,7 +61,11 @@ export function AuthProvider({ children }) {
         if (res.ok) {
           const data = await res.json();
           if (data.success && data.user) {
+            // Use server-returned user data — never trust client-stored role
             setUser(data.user);
+          } else {
+            setUser(null);
+            setToken(null);
           }
         } else {
           // Token invalid/expired — clear auth
@@ -124,8 +73,9 @@ export function AuthProvider({ children }) {
           setToken(null);
         }
       } catch {
-        // Network error — keep the cached user to allow offline browsing
-        // They'll need to re-login when they try to do something that needs the server
+        // Network error — keep cached user for offline browsing
+        // Role is still valid from JWT — they'll need re-login for protected actions
+        if (parsed) setUser(parsed);
       }
 
       setAuthLoading(false);
@@ -136,49 +86,25 @@ export function AuthProvider({ children }) {
 
   // ─── Re-register delivery partner on page load ───
   useEffect(() => {
-    if (user && user.role === "delivery" && user.name) {
+    if (user && user.role === "delivery" && user.name && token) {
       fetch(`${API_URL}/delivery-partners/register`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({ name: user.name, phone: user.phone || "" }),
       }).catch(() => { });
     }
-  }, [user]);
+  }, [user, token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // LOGIN — checks STATIC_USERS first (admin/delivery), then backend (customer)
+  // LOGIN — all roles now go through backend API
+  // Backend validates admin/delivery against env vars, customers against MongoDB
   // ═══════════════════════════════════════════════════════════════════════════
   const login = async (email, password) => {
     setLoading(true);
 
-    // ── Check static admin/delivery users first ──
-    const matched = STATIC_USERS.find(
-      (u) =>
-        u.email.toLowerCase() === email.toLowerCase() &&
-        u.password === password
-    );
-
-    if (matched) {
-      const { password: _pw, ...safeUser } = matched;
-      const fakeToken = btoa(`${safeUser.id}:${Date.now()}`);
-
-      // If delivery role, show setup screen first
-      if (safeUser.role === "delivery") {
-        setPendingDeliveryLogin({ ...safeUser, token: fakeToken });
-        setShowDeliverySetup(true);
-        setShowLoginModal(false);
-        setLoading(false);
-        return { success: true, needsSetup: true };
-      }
-
-      setUser(safeUser);
-      setToken(fakeToken);
-      setShowLoginModal(false);
-      setLoading(false);
-      return { success: true, user: safeUser };
-    }
-
-    // ── Not a static user → call backend API ──
     try {
       const res = await fetch(`${API_URL}/auth/login`, {
         method: "POST",
@@ -189,14 +115,25 @@ export function AuthProvider({ children }) {
       const data = await res.json();
       setLoading(false);
 
-      if (res.ok && data.success) {
-        setUser(data.user);
-        setToken(data.token);
-        setShowLoginModal(false);
-        return { success: true, user: data.user };
+      if (!res.ok || !data.success) {
+        return { success: false, message: data.message || data.error || "Invalid email or password." };
       }
 
-      return { success: false, message: data.message || "Invalid email or password." };
+      const loggedInUser = data.user;
+
+      // If delivery role, show setup screen first (same UX as before)
+      if (loggedInUser.role === "delivery") {
+        setPendingDeliveryLogin({ ...loggedInUser, token: data.token });
+        setShowDeliverySetup(true);
+        setShowLoginModal(false);
+        return { success: true, needsSetup: true };
+      }
+
+      // Admin or customer — set immediately
+      setUser(loggedInUser);
+      setToken(data.token);
+      setShowLoginModal(false);
+      return { success: true, user: loggedInUser };
     } catch (err) {
       setLoading(false);
       return { success: false, message: "Server is unreachable. Please try again later." };
@@ -219,7 +156,6 @@ export function AuthProvider({ children }) {
       setLoading(false);
 
       if (res.ok && data.success) {
-        // Do NOT auto-login — customer must sign in separately
         return { success: true, message: data.message || "Account created successfully!" };
       }
 
@@ -259,7 +195,41 @@ export function AuthProvider({ children }) {
   };
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // COMPLETE DELIVERY SETUP (preserved from original)
+  // GOOGLE TOKEN LOGIN — verifies Google access_token with backend (custom button flow)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const googleTokenLogin = async (accessToken, userInfo) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/auth/google-token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          access_token: accessToken,
+          email: userInfo.email,
+          name: userInfo.name,
+          sub: userInfo.sub,
+          email_verified: userInfo.email_verified,
+        }),
+      });
+
+      const data = await res.json();
+      setLoading(false);
+
+      if (res.ok && data.success) {
+        setUser(data.user);
+        setToken(data.token);
+        return { success: true, user: data.user };
+      }
+
+      return { success: false, message: data.message || "Google login failed." };
+    } catch (err) {
+      setLoading(false);
+      return { success: false, message: "Server is unreachable. Please try again later." };
+    }
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // COMPLETE DELIVERY SETUP (preserved from original — same UX)
   // ═══════════════════════════════════════════════════════════════════════════
   const completeDeliveryLogin = useCallback(
     (name, phone, location) => {
@@ -287,10 +257,13 @@ export function AuthProvider({ children }) {
       };
       localStorage.setItem("sgs_delivery_location", JSON.stringify(locationData));
 
-      // Register with server so the cyclic assignment system knows we're available
+      // Register with server — now includes JWT
       fetch(`${API_URL}/delivery-partners/register`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${deliveryToken}`,
+        },
         body: JSON.stringify({ name, phone }),
       }).catch((err) => console.error("Partner register error:", err));
     },
@@ -303,7 +276,7 @@ export function AuthProvider({ children }) {
     setPendingDeliveryLogin(null);
   }, []);
 
-  // Update delivery location
+  // Update delivery location (stored in localStorage for real-time tracking)
   const updateDeliveryLocation = useCallback(
     (lat, lng) => {
       if (!user || user.role !== "delivery") return;
@@ -323,12 +296,15 @@ export function AuthProvider({ children }) {
   // LOGOUT
   // ═══════════════════════════════════════════════════════════════════════════
   const logout = () => {
-    if (user && user.role === "delivery") {
+    stopNotificationSound();
+    if (user && user.role === "delivery" && token) {
       localStorage.removeItem("sgs_delivery_location");
-      // Unregister from server so cyclic assignment skips us
       fetch(`${API_URL}/delivery-partners/unregister`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({ name: user.name }),
       }).catch((err) => console.error("Partner unregister error:", err));
     }
@@ -346,6 +322,7 @@ export function AuthProvider({ children }) {
         login,
         signup,
         googleLogin,
+        googleTokenLogin,
         logout,
         showLoginModal,
         setShowLoginModal,

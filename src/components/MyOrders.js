@@ -1,43 +1,80 @@
 import React, { useContext, useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { OrderContext } from "../context/OrderContext";
+import OrderTrackingSection from "./OrderTrackingSection";
 import {
   FaArrowLeft,
   FaPhone,
-  FaMapMarkerAlt,
   FaShoppingBag,
   FaSearch,
   FaTruck,
   FaUser,
   FaMotorcycle,
+  FaBan,
+  FaCheck,
+  FaReceipt,
+  FaUtensils,
+  FaRegDotCircle,
+  FaStar,
+  FaChevronDown,
+  FaChevronUp,
 } from "react-icons/fa";
 import "../App.css";
 
-const STATUS_OPTIONS = [
-  { value: "pending", label: "Pending" },
-  { value: "accepted", label: "Accepted" },
-  { value: "preparing", label: "Preparing" },
-  { value: "out_for_delivery", label: "Out of Delivery" },
-  { value: "delivered", label: "Delivered" },
-  { value: "cancelled", label: "Cancelled / Rejected" },
-];
+const STATUS_LABELS = {
+  pending: "Pending",
+  accepted: "Accepted",
+  preparing: "Preparing",
+  out_for_delivery: "Out for Delivery",
+  delivered: "Delivered",
+  cancelled: "Cancelled / Rejected",
+};
 
-const STATUS_COLORS = {
-  pending: "#f59e0b",
-  accepted: "#3b82f6",
-  preparing: "#8b5cf6",
-  out_for_delivery: "#f97316",
-  delivered: "#10b981",
-  cancelled: "#ef4444",
+const STATUS_BADGE_CLASSES = {
+  pending: "status-badge-pending",
+  accepted: "status-badge-accepted",
+  preparing: "status-badge-preparing",
+  out_for_delivery: "status-badge-out-for-delivery",
+  delivered: "status-badge-delivered",
+  cancelled: "status-badge-cancelled",
+};
+
+const formatDateFull = (isoStr) => {
+  if (!isoStr) return "Just now";
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return "Recently";
+  const day = d.getDate();
+  const month = d.toLocaleString("en-US", { month: "short" });
+  const year = d.getFullYear();
+  let hours = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  return `${day} ${month} ${year} • ${hours}:${minutes} ${ampm}`;
+};
+
+const formatDateShort = (isoStr) => {
+  if (!isoStr) return "";
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return "";
+  const day = d.getDate();
+  const month = d.toLocaleString("en-US", { month: "short" });
+  let hours = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  return `${day} ${month} • ${hours}:${minutes} ${ampm}`;
 };
 
 export default function MyOrders() {
   const navigate = useNavigate();
-  const { orders, getCustomerOrders } = useContext(OrderContext);
+  const { orders, getCustomerOrders, updateOrderStatus } = useContext(OrderContext);
   const [phone, setPhone] = useState("");
   const [searchedPhone, setSearchedPhone] = useState("");
   const [customerOrders, setCustomerOrders] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
+  // Track which order cards have their items expanded
+  const [expandedItems, setExpandedItems] = useState({});
 
   // Auto-load if phone was previously saved
   useEffect(() => {
@@ -49,7 +86,7 @@ export default function MyOrders() {
     }
   }, []);
 
-  // Refresh orders when orders state changes (cross-tab sync)
+  // Refresh orders when orders state changes (cross-tab real-time sync)
   useEffect(() => {
     if (searchedPhone) {
       const filtered = getCustomerOrders(searchedPhone);
@@ -69,7 +106,11 @@ export default function MyOrders() {
     if (e.key === "Enter") handleSearch();
   };
 
-  // Group orders by order batch (same createdAt timestamp within 2 seconds = same batch)
+  const toggleItems = (idx) => {
+    setExpandedItems((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  };
+
+  // Group orders by order batch (same createdAt timestamp within 3 seconds = same batch)
   const groupedOrders = useCallback(() => {
     const groups = [];
     const used = new Set();
@@ -98,19 +139,19 @@ export default function MyOrders() {
 
   const grouped = groupedOrders();
 
-  // Get first customer info from a batch
   const getCustomerInfo = (batch) => {
     const first = batch[0];
     return {
-      name: first.customer || "Guest User",
+      name: first.customer || "Customer",
       email: first.email || "",
       phone: first.phone || "",
       location: first.location || "Not provided",
       coords: first.coords || null,
+      paymentMethod: first.paymentMethod || "cod",
+      paymentReceived: first.paymentReceived || first.codPaymentReceived || false,
     };
   };
 
-  // Overall status of a batch
   const getBatchStatus = (batch) => {
     if (batch.some((o) => o.status === "cancelled")) return "cancelled";
     const statusPriority = ["pending", "accepted", "preparing", "out_for_delivery", "delivered"];
@@ -122,29 +163,39 @@ export default function MyOrders() {
     return statusPriority[worstIdx] || "pending";
   };
 
-  // Get delivery partner info from batch
   const getDeliveryPartner = (batch) => {
     const withPartner = batch.find((o) => o.deliveryPartner);
     return withPartner ? withPartner.deliveryPartner : null;
   };
 
-  // Get total for batch
   const getBatchTotal = (batch) => {
     return batch.reduce((sum, o) => sum + (o.total || 0), 0);
   };
 
+  // Count total items in batch
+  const getTotalItemCount = (batch) => {
+    let count = 0;
+    batch.forEach((order) => {
+      const displayItems = order.items && order.items.length > 0
+        ? order.items
+        : [{ name: order.item, qty: order.qty, total: order.total, img: order.img }];
+      displayItems.forEach((it) => { count += (it.qty || 1); });
+    });
+    return count;
+  };
+
   return (
-    <div className="myorders-page fade-in">
-      <div className="myorders-container">
+    <div className="img-orders-page-wrapper fade-in">
+      <div className="img-orders-page-container">
         {/* Header */}
-        <div className="myorders-header">
-          <button className="myorders-back-btn" onClick={() => navigate(-1)}>
+        <div className="img-orders-top-header">
+          <button className="img-back-nav-btn" onClick={() => navigate("/")}>
             <FaArrowLeft />
           </button>
-          <h1>My Orders</h1>
+          <h1 className="img-page-title">My Orders</h1>
         </div>
 
-        {/* Phone Search */}
+        {/* Phone Search Screen */}
         {!hasSearched && (
           <div className="myorders-search-card">
             <div className="myorders-search-icon">
@@ -174,26 +225,9 @@ export default function MyOrders() {
           </div>
         )}
 
-        {/* Results */}
+        {/* Results Screen */}
         {hasSearched && (
           <>
-            {/* Change phone strip */}
-            <div className="myorders-phone-strip">
-              <span>
-                <FaPhone /> Orders for <strong>{searchedPhone}</strong>
-              </span>
-              <button
-                onClick={() => {
-                  setHasSearched(false);
-                  setSearchedPhone("");
-                  setPhone("");
-                  localStorage.removeItem("sgs_customer_phone");
-                }}
-              >
-                Change
-              </button>
-            </div>
-
             {customerOrders.length === 0 ? (
               <div className="myorders-empty">
                 <FaShoppingBag />
@@ -204,117 +238,279 @@ export default function MyOrders() {
                 </button>
               </div>
             ) : (
-              <div className="myorders-list">
+              <div className="img-orders-cards-list">
                 {grouped.map((batch, idx) => {
                   const info = getCustomerInfo(batch);
                   const batchStatus = getBatchStatus(batch);
                   const deliveryPartner = getDeliveryPartner(batch);
                   const batchTotal = getBatchTotal(batch);
+                  const firstOrder = batch[0] || {};
+                  const displayId = firstOrder.id || `SGS${7824 + idx}`;
+                  const createdTime = firstOrder.createdAt;
+                  const totalItemCount = getTotalItemCount(batch);
+                  const isItemsExpanded = !!expandedItems[idx];
+
+                  // Stepper logic
+                  const stepIndexMap = {
+                    pending: 0,
+                    accepted: 1,
+                    preparing: 1,
+                    out_for_delivery: 2,
+                    delivered: 3,
+                    cancelled: -1,
+                  };
+                  const currentStepIdx = stepIndexMap[batchStatus] ?? 0;
+                  // Only show delivery partner card & map when a partner is actually assigned
+                  const isAcceptedOrBeyond = !!deliveryPartner;
+                  const showMap = deliveryPartner && (batchStatus === "out_for_delivery" || batchStatus === "preparing" || batchStatus === "accepted");
 
                   return (
-                    <div key={idx} className="myorders-card">
-                      {/* Customer Info */}
-                      <div className="myorders-cust-info">
-                        <h3 className="myorders-cust-name">{info.name}</h3>
-                        {info.email && (
-                          <p className="myorders-cust-email">{info.email}</p>
-                        )}
-                        <p className="myorders-cust-phone">
-                          <FaPhone /> {info.phone}
-                        </p>
-                        <p className="myorders-cust-location">
-                          <FaMapMarkerAlt /> {info.location}
-                        </p>
-                        {info.coords && (
-                          <p className="myorders-cust-coords">
-                            Lat: {info.coords.lat?.toFixed(6)}, Lng: {info.coords.lng?.toFixed(6)}
-                          </p>
-                        )}
-                      </div>
+                    <div key={idx} className="img-single-order-card">
 
-                      {/* Items */}
-                      <div className="myorders-items-section">
-                        <h4 className="myorders-items-title">Items:</h4>
-                        {batch.map((order) => {
-                          const displayItems = order.items && order.items.length > 0
-                            ? order.items
-                            : [{ name: order.item, qty: order.qty, total: order.total }];
-                          return displayItems.map((it, itIdx) => (
-                            <div key={`${order.id}-${itIdx}`} className="myorders-item-row">
-                              <span className="myorders-item-name">
-                                {it.name} <span className="myorders-item-qty">× {it.qty}</span>
-                              </span>
-                              <span className="myorders-item-price">₹{it.total}</span>
-                            </div>
-                          ));
-                        })}
-                      </div>
-
-                      {/* Status */}
-                      <div className="myorders-status-row">
-                        <span className="myorders-status-label">Status:</span>
-                        <span
-                          className="myorders-status-value"
-                          style={{ color: STATUS_COLORS[batchStatus] }}
-                        >
-                          {STATUS_OPTIONS.find((s) => s.value === batchStatus)?.label || batchStatus}
-                        </span>
-                        {/* <select
-                          className="myorders-status-select"
-                          value={batchStatus}
-                          disabled
-                        >
-                          {STATUS_OPTIONS.map((s) => (
-                            <option key={s.value} value={s.value}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </select> */}
-                      </div>
-
-                      {/* Delivery Partner Info */}
-                      {deliveryPartner && (
-                        <div className="myorders-delivery-info">
-                          <h4 className="myorders-delivery-title">
-                            <FaMotorcycle /> Delivery Partner:
-                          </h4>
-                          <ul className="myorders-delivery-list">
-                            <li>
-                              <FaUser /> {deliveryPartner}
-                            </li>
-                          </ul>
+                      {/* ── MAP SECTION (top, full-width, like Zomato) ── */}
+                      {showMap && (
+                        <div className="img-card-section img-live-map-card-section img-map-top-section">
+                          <OrderTrackingSection
+                            info={info}
+                            deliveryPartner={deliveryPartner}
+                          />
                         </div>
                       )}
 
-                      {/* Total */}
-                      <div className="myorders-total-row">
-                        <span>Total:</span>
-                        <span className="myorders-total-value">₹{batchTotal}</span>
+                      {/* ── HEADER + ORDER ITEMS (Unified single section, no extra gaps) ── */}
+                      <div className="img-card-section img-header-summary-card">
+                        <div className="img-summary-top-bar">
+                          <div className="img-summary-left">
+                            <div className="img-icon-badge orange-badge">
+                              <FaReceipt />
+                            </div>
+                            <div className="img-summary-id-group">
+                              <div className="img-id-pill-row">
+                                <span className="img-order-id-title">Order #{displayId}</span>
+                                <span className={`img-status-pill-badge ${STATUS_BADGE_CLASSES[batchStatus]}`}>
+                                  {STATUS_LABELS[batchStatus] || batchStatus}
+                                </span>
+                              </div>
+                              <span className="img-summary-datetime">
+                                {formatDateFull(createdTime)}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            className="img-need-help-btn"
+                            onClick={() => window.open("tel:+919876543210")}
+                          >
+                            <FaPhone className="img-help-phone-icon" /> Need Help?
+                          </button>
+                        </div>
+
+                        {/* ORDER ITEMS COLLAPSED BOX (Integrated cleanly directly below header) */}
+                        <button
+                          className="zomato-items-summary-bar"
+                          onClick={() => toggleItems(idx)}
+                          aria-expanded={isItemsExpanded}
+                          id={`order-items-toggle-${idx}`}
+                        >
+                          <div className="zomato-items-left">
+                            <div className="zomato-items-icon-wrap">
+                              <img
+                                src={
+                                  (() => {
+                                    const firstBatch = batch[0];
+                                    const items = firstBatch?.items && firstBatch.items.length > 0 ? firstBatch.items : [{ img: firstBatch?.img }];
+                                    return items[0]?.img || "/menu/chicken-palav.jpg";
+                                  })()
+                                }
+                                alt="item"
+                                className="zomato-items-thumb"
+                                onError={(e) => { e.target.src = "/menu/chicken-palav.jpg"; }}
+                              />
+                            </div>
+                            <div className="zomato-items-text">
+                              <span className="zomato-items-count">
+                                {totalItemCount} {totalItemCount === 1 ? "Item" : "Items"}
+                              </span>
+                              <span className="zomato-items-address">
+                                Delivering to: {info.location.length > 40 ? `${info.location.slice(0, 40)}…` : info.location}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="zomato-items-right">
+                            <span className="zomato-items-total">₹{batchTotal}</span>
+                            <span className="zomato-items-chevron">
+                              {isItemsExpanded ? <FaChevronUp /> : <FaChevronDown />}
+                            </span>
+                          </div>
+                        </button>
+
+                        {/* Expanded items panel */}
+                        {isItemsExpanded && (
+                          <div className="zomato-items-expanded-panel">
+                            <div className="img-items-list-container">
+                              {batch.map((order) => {
+                                const displayItems = order.items && order.items.length > 0
+                                  ? order.items
+                                  : [{ name: order.item, qty: order.qty, total: order.total, img: order.img }];
+                                return displayItems.map((it, itIdx) => (
+                                  <div key={`${order.id}-${itIdx}`} className="img-item-row-card">
+                                    <div className="img-item-left">
+                                      <img
+                                        src={it.img || "/menu/chicken-palav.jpg"}
+                                        alt={it.name}
+                                        className="img-item-thumb-img"
+                                        onError={(e) => { e.target.src = "/menu/chicken-palav.jpg"; }}
+                                      />
+                                      <span className="img-item-name-text">{it.name}</span>
+                                      <span className="img-item-qty-pill">x {it.qty}</span>
+                                    </div>
+                                    <span className="img-item-price-text">₹{it.total ?? (it.price * it.qty)}</span>
+                                  </div>
+                                ));
+                              })}
+                            </div>
+
+                            {/* Total Amount Bar */}
+                            <div className="img-items-total-highlight-bar">
+                              <div className="img-highlight-left">
+                                <div className="img-orange-bag-icon">
+                                  <FaShoppingBag />
+                                </div>
+                                <span className="img-highlight-label">Total Amount</span>
+                              </div>
+                              <span className="img-highlight-price">₹{batchTotal}</span>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
-                      {/* Cancelled Order Alert Banner */}
+                      {/* ── ORDER STATUS TIMELINE ── */}
+                      {batchStatus !== "cancelled" && (
+                        <div className="img-card-section img-order-status-card">
+                          <div className="img-card-header">
+                            <div className="img-card-title-wrap">
+                              <div className="img-icon-badge purple-icon-badge">
+                                <FaUtensils />
+                              </div>
+                              <span className="img-card-title-text">Order Status</span>
+                            </div>
+                          </div>
+
+                          {/* 4-Step Responsive Timeline Stepper */}
+                          <div className="img-timeline-stepper-wrap">
+                            <div className="img-stepper-line-track">
+                              <div
+                                className="img-stepper-line-fill"
+                                style={{
+                                  width: `${currentStepIdx === 0 ? "0%" : currentStepIdx === 1 ? "33%" : currentStepIdx === 2 ? "66%" : "100%"}`,
+                                }}
+                              ></div>
+                            </div>
+
+                            {/* Step 1: Order Placed */}
+                            <div className={`img-step-col ${currentStepIdx >= 0 ? "step-done" : ""}`}>
+                              <div className="img-step-circle-icon">
+                                <FaCheck />
+                              </div>
+                              <div className="img-step-text-wrap">
+                                <span className="img-step-title">Order Placed</span>
+                                <span className="img-step-time">{formatDateShort(createdTime)}</span>
+                              </div>
+                            </div>
+
+                            {/* Step 2: Preparing */}
+                            <div className={`img-step-col ${currentStepIdx >= 1 ? "step-done" : currentStepIdx === 0 ? "step-current" : ""}`}>
+                              <div className="img-step-circle-icon">
+                                {currentStepIdx >= 1 ? <FaCheck /> : <FaRegDotCircle />}
+                              </div>
+                              <div className="img-step-text-wrap">
+                                <span className="img-step-title">Preparing</span>
+                                <span className="img-step-time">
+                                  {currentStepIdx >= 1 ? (createdTime ? formatDateShort(new Date(new Date(createdTime).getTime() + 2 * 60000)) : "Completed") : "Pending"}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Step 3: Out for Delivery */}
+                            <div className={`img-step-col ${currentStepIdx >= 2 ? "step-done" : currentStepIdx === 1 ? "step-current" : ""}`}>
+                              <div className="img-step-circle-icon orange-step-icon">
+                                {currentStepIdx >= 3 ? <FaCheck /> : <FaMotorcycle />}
+                              </div>
+                              <div className="img-step-text-wrap">
+                                <span className="img-step-title">Out for Delivery</span>
+                                <span className="img-step-time">
+                                  {currentStepIdx >= 2 ? (createdTime ? formatDateShort(new Date(new Date(createdTime).getTime() + 20 * 60000)) : "On the way") : "Pending"}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Step 4: Delivered */}
+                            <div className={`img-step-col ${currentStepIdx >= 3 ? "step-done" : ""}`}>
+                              <div className="img-step-circle-icon">
+                                {currentStepIdx >= 3 ? <FaCheck /> : <FaRegDotCircle />}
+                              </div>
+                              <div className="img-step-text-wrap">
+                                <span className="img-step-title">Delivered</span>
+                                <span className="img-step-time">
+                                  {currentStepIdx >= 3 ? "Completed" : "Pending"}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ── DELIVERY PARTNER ROW (Zomato Style) ── */}
+                      {isAcceptedOrBeyond && (
+                        <div className="img-card-section zomato-dp-section">
+                          <div className="zomato-dp-card">
+                            <div className="zomato-dp-left">
+                              <div className="zomato-dp-avatar-wrap">
+                                <img
+                                  src="/logo.png"
+                                  alt="Delivery Partner"
+                                  className="zomato-dp-avatar"
+                                  onError={(e) => { e.target.src = "/logo.png"; }}
+                                />
+                              </div>
+                              <div className="zomato-dp-info">
+                                <h4 className="zomato-dp-name">
+                                  {(deliveryPartner || "SHASHANK").toUpperCase()}
+                                </h4>
+                                <span className="zomato-dp-sub">Delivery Partner</span>
+                              </div>
+                            </div>
+                            <a
+                              href={`tel:${info.phone || '7892271507'}`}
+                              className="zomato-dp-call-circle"
+                              title="Call Partner"
+                            >
+                              <FaPhone />
+                            </a>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ── CANCEL ORDER BUTTON ── */}
+                      {batchStatus !== "delivered" && batchStatus !== "cancelled" && (
+                        <div className="img-cancel-action-wrapper">
+                          <button
+                            className="img-cancel-order-full-btn"
+                            onClick={() => {
+                              if (window.confirm("Are you sure you want to cancel this order?")) {
+                                batch.forEach((order) => updateOrderStatus(order.id, "cancelled"));
+                              }
+                            }}
+                          >
+                            <FaBan /> Cancel Order
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Cancelled Alert Banner */}
                       {batchStatus === "cancelled" && (
                         <div className="myorders-cancelled-alert">
                           ❌ Order Cancelled / Rejected by Restaurant. If you have any questions, please contact our support team or place a new order.
                         </div>
-                      )}
-
-                      {/* Track Order Button */}
-                      {(batchStatus === "out_for_delivery" || batchStatus === "preparing" || batchStatus === "accepted") && (
-                        <button
-                          className="myorders-track-btn"
-                          onClick={() =>
-                            navigate("/track-order", {
-                              state: {
-                                batch,
-                                customerInfo: info,
-                                deliveryPartner,
-                              },
-                            })
-                          }
-                        >
-                          <FaTruck /> Track Order
-                        </button>
                       )}
                     </div>
                   );

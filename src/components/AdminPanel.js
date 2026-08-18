@@ -1,4 +1,4 @@
-import React, { useState, useContext, useEffect } from "react";
+import React, { useState, useContext, useEffect, useMemo } from "react";
 import { AuthContext } from "../context/AuthContext";
 import { MenuContext } from "../context/MenuContext";
 import { OrderContext } from "../context/OrderContext";
@@ -8,19 +8,35 @@ import {
   FaBoxOpen, FaClipboardList, FaChartBar, FaSignOutAlt,
   FaPlus, FaTrash, FaCheck, FaFire, FaTruck, FaImage, FaImages,
   FaRupeeSign, FaShoppingBag, FaMotorcycle, FaArrowUp, FaEdit, FaTimes, FaSave,
-  FaPhone, FaEnvelope, FaUser, FaMapMarkerAlt,
-  FaClock, FaUtensils, FaChartLine, FaReceipt
+  FaPhone, FaEnvelope, FaUser, FaMapMarkerAlt, FaCommentAlt,
+  FaClock, FaUtensils, FaChartLine, FaReceipt, FaBell, FaVolumeMute, FaVolumeUp
 } from "react-icons/fa";
+import { startNotificationSound, stopNotificationSound } from "../utils/notificationSound";
 import "../App.css";
 
 export default function AdminPanel() {
   const { user, logout } = useContext(AuthContext);
   const { menu, addProduct, removeProduct, editProduct } = useContext(MenuContext);
-  const { todayOrders, analytics, updateOrderStatus } = useContext(OrderContext);
+  const {
+    todayOrders,
+    analytics,
+    updateOrderStatus,
+    activeDeliveryPartners,
+    adminPendingOrders,
+    silenceNotification,
+  } = useContext(OrderContext);
   const { gallery, addImage, removeImage } = useContext(GalleryContext);
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState("dashboard");
+
+  const pendingOrders = adminPendingOrders || [];
+
+  const handleLogout = () => {
+    stopNotificationSound();
+    logout();
+    navigate("/");
+  };
 
   // Item form state
   const [category, setCategory] = useState("brunch");
@@ -104,22 +120,32 @@ export default function AdminPanel() {
     }
   };
 
-  const handleAddProduct = (e) => {
+  const handleAddProduct = async (e) => {
     e.preventDefault();
-    if (!name || !price || !imagePreview) {
-      alert("Please fill name, price, and upload an image.");
+    if (!name.trim() || !price) {
+      alert("Please fill in item name and price.");
       return;
     }
-    addProduct(category, { name, price: parseInt(price), desc, img: imagePreview });
-    setName(""); setPrice(""); setDesc(""); setImagePreview(null);
+    const fallbackImg = category === "beverages" ? "/menu/coke.jpg" : "/menu/chicken-palav.jpg";
+    const result = await addProduct(category, {
+      name: name.trim(),
+      price: parseInt(price, 10),
+      desc: desc.trim(),
+      img: imagePreview || fallbackImg,
+    });
+
+    if (result && result.success === false) {
+      alert(result.error || "Failed to add item. Please try again.");
+      return;
+    }
+
+    setName("");
+    setPrice("");
+    setDesc("");
+    setImagePreview(null);
     e.target.reset();
     setAddSuccess(true);
     setTimeout(() => setAddSuccess(false), 2000);
-  };
-
-  const handleLogout = () => {
-    logout();
-    navigate("/");
   };
 
   // Gallery handlers
@@ -172,18 +198,24 @@ export default function AdminPanel() {
     }
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editName || !editPrice) {
+    if (!editName.trim() || !editPrice) {
       alert("Name and price are required.");
       return;
     }
-    editProduct(editCategory, editingItem.id, {
-      name: editName,
-      price: parseInt(editPrice),
-      desc: editDesc,
-      img: editImagePreview,
+    const result = await editProduct(editCategory, editingItem.id, {
+      name: editName.trim(),
+      price: parseInt(editPrice, 10),
+      desc: editDesc.trim(),
+      img: editImagePreview || editingItem.img,
     });
+
+    if (result && result.success === false) {
+      alert(result.error || "Failed to update item.");
+      return;
+    }
+
     setEditSuccess(true);
     setTimeout(() => {
       setEditSuccess(false);
@@ -314,22 +346,40 @@ export default function AdminPanel() {
 
       {/* Main Content */}
       <main className="admin-main">
-        {/* Tab Bar — sticky below topbar (visible on ≤750px) */}
-        <div className="admin-mobile-tabs">
-          <button className={activeTab === "dashboard" ? "mtab-active" : ""} onClick={() => setActiveTab("dashboard")}>
-            <FaChartBar /><span>Dashboard</span>
-          </button>
-          <button className={activeTab === "items" ? "mtab-active" : ""} onClick={() => setActiveTab("items")}>
-            <FaBoxOpen /><span>Items</span>
-          </button>
-          <button className={activeTab === "gallery" ? "mtab-active" : ""} onClick={() => setActiveTab("gallery")}>
-            <FaImages /><span>Gallery</span>
-          </button>
-          <button className={activeTab === "orders" ? "mtab-active" : ""} onClick={() => setActiveTab("orders")}>
-            <FaClipboardList /><span>Orders</span>
-            {analytics.pending > 0 && <span className="mtab-badge">{analytics.pending}</span>}
-          </button>
-        </div>
+
+        {/* ── LIVE RINGING ALERT BANNER FOR NEW ORDERS ── */}
+        {pendingOrders.length > 0 && (
+          <div className="admin-order-alert-banner">
+            <div className="alert-banner-left">
+              <span className="alert-bell-pulse"><FaBell /></span>
+              <div className="alert-banner-text">
+                <strong>New Order Received! ({pendingOrders.length})</strong>
+                <p>Order audio notification is ringing. Respond to accept or reject.</p>
+              </div>
+            </div>
+            <div className="alert-banner-actions">
+              {activeTab !== "orders" && (
+                <button
+                  type="button"
+                  className="alert-action-btn alert-view-btn"
+                  onClick={() => setActiveTab("orders")}
+                >
+                  <FaClipboardList /> View Orders
+                </button>
+              )}
+              <button
+                type="button"
+                className="alert-action-btn alert-mute-btn"
+                onClick={() => {
+                  silenceNotification(pendingOrders.map((o) => o.id));
+                }}
+                title="Silence Sound"
+              >
+                <FaVolumeMute /> Stop Ringing
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* ===== DASHBOARD TAB ===== */}
         {activeTab === "dashboard" && (
@@ -376,8 +426,17 @@ export default function AdminPanel() {
                   <FaMotorcycle />
                 </div>
                 <div className="stat-info">
-                  <span className="stat-label">Active Deliveries</span>
-                  <span className="stat-value">{analytics.activeDeliveries}</span>
+                  <span className="stat-label">Active Partners</span>
+                  <span className="stat-value">{activeDeliveryPartners.length}</span>
+                  {activeDeliveryPartners.length > 0 && (
+                    <div className="stat-sub-label">
+                      {activeDeliveryPartners.map((p, i) => (
+                        <span key={i} className="stat-partner-name">
+                          🟢 {p.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -950,6 +1009,13 @@ export default function AdminPanel() {
                         )}
                       </span>
                     </div>
+                    {order.deliveryInstructions && (
+                      <div className="ocd-row ocd-instructions-row">
+                        <FaCommentAlt className="ocd-icon ocd-inst-icon" />
+                        <span className="ocd-label">Instructions:</span>
+                        <span className="ocd-value ocd-inst-value">{order.deliveryInstructions}</span>
+                      </div>
+                    )}
                     {order.coords?.lat && order.coords?.lng ? (
                       <div className="ocd-row">
                         <button
@@ -977,11 +1043,22 @@ export default function AdminPanel() {
                         </button>
                       </div>
                     ) : null}
+                    {order.assignedTo && !order.deliveryPartner && (
+                      <div className="ocd-row">
+                        <FaMotorcycle className="ocd-icon" style={{ color: "#f97316" }} />
+                        <span className="ocd-label">Offered to:</span>
+                        <span className="ocd-value" style={{ color: "#f97316", fontWeight: 600 }}>
+                          {order.assignedTo} <small style={{ opacity: 0.7, fontWeight: 400 }}>(awaiting response)</small>
+                        </span>
+                      </div>
+                    )}
                     {order.deliveryPartner && (
                       <div className="ocd-row">
-                        <FaTruck className="ocd-icon" />
-                        <span className="ocd-label">Delivery:</span>
-                        <span className="ocd-value">{order.deliveryPartner}</span>
+                        <FaTruck className="ocd-icon" style={{ color: "#10b981" }} />
+                        <span className="ocd-label">Accepted by:</span>
+                        <span className="ocd-value" style={{ color: "#10b981", fontWeight: 600 }}>
+                          ✅ {order.deliveryPartner}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -1005,6 +1082,24 @@ export default function AdminPanel() {
           </div>
         )}
       </main>
+
+      {/* ── Bottom Tab Bar (mobile only, fixed to viewport bottom) ── */}
+      <div className="admin-mobile-tabs">
+        <button className={activeTab === "dashboard" ? "mtab-active" : ""} onClick={() => setActiveTab("dashboard")}>
+          <FaChartBar /><span>Dashboard</span>
+        </button>
+        <button className={activeTab === "items" ? "mtab-active" : ""} onClick={() => setActiveTab("items")}>
+          <FaBoxOpen /><span>Items</span>
+        </button>
+        <button className={activeTab === "gallery" ? "mtab-active" : ""} onClick={() => setActiveTab("gallery")}>
+          <FaImages /><span>Gallery</span>
+        </button>
+        <button className={activeTab === "orders" ? "mtab-active" : ""} onClick={() => setActiveTab("orders")}>
+          <FaClipboardList /><span>Orders</span>
+          {analytics.pending > 0 && <span className="mtab-badge">{analytics.pending}</span>}
+        </button>
+      </div>
+
       </div>{/* end admin-panel */}
     </>
   );

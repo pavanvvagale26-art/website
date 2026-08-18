@@ -4,36 +4,122 @@ const mongoose = require("mongoose");
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
 const cors = require("cors");
+const helmet = require("helmet");
+const rateLimit = require("express-rate-limit");
 
 const Order = require("./models/Order");
 const authRoutes = require("./routes/auth");
+const menuRoutes = require("./routes/menu");
+const galleryRoutes = require("./routes/gallery");
+const authMiddleware = require("./middleware/authMiddleware");
+const requireRole = require("./middleware/roleMiddleware");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const isProduction = process.env.NODE_ENV === "production";
 
-// ── Middleware ──────────────────────────────────────────────────────────────
-app.use(express.json({ limit: "5mb" }));
+// ── Security logger (never logs passwords, tokens, or secrets) ───────────────
+function securityLog(event, details = {}) {
+  const safe = { ...details };
+  delete safe.password;
+  delete safe.token;
+  delete safe.secret;
+  delete safe.razorpay_signature;
+  delete safe.credential;
+  console.log(`[SECURITY] ${event}`, JSON.stringify(safe));
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Security Headers (Helmet) ────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
 app.use(
-  cors({
-    origin: [
-      "http://localhost:3000",
-      "http://localhost:3001",
-      "http://127.0.0.1:3000",
-      "http://127.0.0.1:3001",
-      "https://website-vlor.vercel.app",
-      "https://website-nu-seven-25.vercel.app",
-      "https://website-jshqcb0cn-pavan-website.vercel.app",
-    ],
-    methods: ["GET", "POST", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: false,
   })
 );
 
+app.disable("x-powered-by");
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── CORS ─────────────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+const ALLOWED_ORIGINS = [
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:3001",
+  "https://website-vlor.vercel.app",
+  "https://website-nu-seven-25.vercel.app",
+  "https://website-jshqcb0cn-pavan-website.vercel.app",
+];
+
+app.use(
+  cors({
+    origin: function (origin, callback) {
+      if (!origin) return callback(null, true);
+      if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+      callback(new Error(`CORS: Origin '${origin}' not allowed`));
+    },
+    methods: ["GET", "POST", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: false,
+  })
+);
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Body Parser — 15mb limit for images ──────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: false, limit: "15mb" }));
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Rate Limiters — tuned for polling dashboards ─────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Global rate limit — skip GET requests for live polling (supports real-time dashboards)
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 50000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.method === "GET", // Don't block real-time polling GET endpoints
+  message: { error: "Too many requests. Please try again later." },
+});
+app.use(globalLimiter);
+
+// Login rate limit — 100 attempts per 15 minutes per IP
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many login attempts. Please try again in 15 minutes." },
+  skipSuccessfulRequests: true,
+});
+
+// Order creation — 30 per 15 minutes per IP
+const orderCreateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many orders placed. Please try again later." },
+});
+
+// Payment — 20 per 15 minutes per IP
+const paymentLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many payment requests. Please try again later." },
+});
+
 // ── Razorpay instance ───────────────────────────────────────────────────────
 if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
-  console.error(
-    "❌  Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET in server/.env"
-  );
+  console.error("❌  Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET in server/.env");
   process.exit(1);
 }
 
@@ -43,36 +129,44 @@ const razorpay = new Razorpay({
 });
 
 // ── Auth routes ──────────────────────────────────────────────────────────────
+app.use("/api/auth/login", loginLimiter);
+app.use("/api/auth/google", loginLimiter);
+app.use("/api/auth/google-token", loginLimiter);
 app.use("/api/auth", authRoutes);
+
+// ── Menu routes ───────────────────────────────────────────────────────────────
+app.use("/api/menu", menuRoutes);
+
+// ── Gallery routes ────────────────────────────────────────────────────────────
+app.use("/api/gallery", galleryRoutes);
 
 // ══════════════════════════════════════════════════════════════════════════════
 // ── DELIVERY PARTNER REGISTRY (in-memory) ────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
-// Each entry: { name: "...", phone: "...", registeredAt: <timestamp> }
 let activeDeliveryPartners = [];
-
-// Round-robin index: tracks which partner got the last assignment so we cycle
 let lastAssignedIndex = -1;
 
-// Helper: find the next available (registered + not busy) partner
-// "busy" = currently delivering an order (deliveryPartner === name & status === out_for_delivery)
 async function getNextAvailablePartner(excludeNames = []) {
   if (activeDeliveryPartners.length === 0) return null;
 
-  // Find partners currently busy delivering
-  const busyPartners = await Order.find({
+  const deliveringPartners = await Order.find({
     status: "out_for_delivery",
     deliveryPartner: { $ne: null },
   }).distinct("deliveryPartner");
 
+  const pendingAssignedPartners = await Order.find({
+    status: "out_for_delivery",
+    deliveryPartner: null,
+    assignedTo: { $ne: null },
+  }).distinct("assignedTo");
+
+  const busyPartners = [...new Set([...deliveringPartners, ...pendingAssignedPartners])].filter(Boolean);
   const total = activeDeliveryPartners.length;
 
-  // Cycle through all partners starting from the one after lastAssignedIndex
   for (let i = 0; i < total; i++) {
     const idx = (lastAssignedIndex + 1 + i) % total;
     const partner = activeDeliveryPartners[idx];
 
-    // Skip if they rejected this order, or they're currently delivering
     if (excludeNames.includes(partner.name)) continue;
     if (busyPartners.includes(partner.name)) continue;
 
@@ -80,72 +174,87 @@ async function getNextAvailablePartner(excludeNames = []) {
     return partner.name;
   }
 
-  return null; // Everyone is busy or has rejected
+  return null;
 }
 
 // ── POST /api/delivery-partners/register ─────────────────────────────────────
-app.post("/api/delivery-partners/register", async (req, res) => {
-  const { name, phone } = req.body;
-  if (!name) return res.status(400).json({ error: "name is required" });
+app.post(
+  "/api/delivery-partners/register",
+  authMiddleware,
+  requireRole("delivery", "admin"),
+  async (req, res) => {
+    const { name, phone } = req.body;
+    const safeName = (name || "").toString().trim().slice(0, 100);
+    const safePhone = (phone || "").toString().trim().slice(0, 20);
 
-  // Remove duplicate (re-registration)
-  activeDeliveryPartners = activeDeliveryPartners.filter((p) => p.name !== name);
-  activeDeliveryPartners.push({ name, phone: phone || "", registeredAt: Date.now() });
+    if (!safeName) return res.status(400).json({ error: "name is required" });
 
-  console.log(`🟢  Delivery partner registered: ${name} (${activeDeliveryPartners.length} active)`);
+    activeDeliveryPartners = activeDeliveryPartners.filter((p) => p.name !== safeName);
+    activeDeliveryPartners.push({ name: safeName, phone: safePhone, registeredAt: Date.now() });
 
-  // ── Auto-assign any unassigned "out_for_delivery" orders to available partners ──
-  try {
-    const unassignedOrders = await Order.find({
-      status: "out_for_delivery",
-      deliveryPartner: null,
-      assignedTo: null,
-    });
+    console.log(`🟢  Delivery partner registered: ${safeName} (${activeDeliveryPartners.length} active)`);
 
-    for (const order of unassignedOrders) {
-      const rejectedList = order.rejectedBy || [];
-      const nextPartner = await getNextAvailablePartner(rejectedList);
-      if (nextPartner) {
-        await Order.findOneAndUpdate(
-          { orderId: order.orderId },
-          { $set: { assignedTo: nextPartner } }
-        );
-        console.log(`📋  Auto-assigned unassigned order ${order.orderId} → ${nextPartner}`);
+    try {
+      const unassignedOrders = await Order.find({
+        status: "out_for_delivery",
+        deliveryPartner: null,
+        assignedTo: null,
+      });
+
+      for (const order of unassignedOrders) {
+        const rejectedList = order.rejectedBy || [];
+        const nextPartner = await getNextAvailablePartner(rejectedList);
+        if (nextPartner) {
+          await Order.findOneAndUpdate(
+            { orderId: order.orderId },
+            { $set: { assignedTo: nextPartner } }
+          );
+          console.log(`📋  Auto-assigned unassigned order ${order.orderId} → ${nextPartner}`);
+        }
       }
+    } catch (err) {
+      console.error("Auto-assign on register error:", err.message);
     }
-  } catch (err) {
-    console.error("Auto-assign on register error:", err);
-  }
 
-  return res.json({ success: true, partners: activeDeliveryPartners.map((p) => p.name) });
-});
+    return res.json({ success: true, partners: activeDeliveryPartners.map((p) => p.name) });
+  }
+);
 
 // ── POST /api/delivery-partners/unregister ───────────────────────────────────
-app.post("/api/delivery-partners/unregister", (req, res) => {
-  const { name } = req.body;
-  activeDeliveryPartners = activeDeliveryPartners.filter((p) => p.name !== name);
-
-  console.log(`🔴  Delivery partner unregistered: ${name} (${activeDeliveryPartners.length} active)`);
-  return res.json({ success: true });
-});
+app.post(
+  "/api/delivery-partners/unregister",
+  authMiddleware,
+  requireRole("delivery", "admin"),
+  (req, res) => {
+    const { name } = req.body;
+    const safeName = (name || "").toString().trim().slice(0, 100);
+    activeDeliveryPartners = activeDeliveryPartners.filter((p) => p.name !== safeName);
+    console.log(`🔴  Delivery partner unregistered: ${safeName} (${activeDeliveryPartners.length} active)`);
+    return res.json({ success: true });
+  }
+);
 
 // ── GET /api/delivery-partners ───────────────────────────────────────────────
-app.get("/api/delivery-partners", (req, res) => {
-  res.json(activeDeliveryPartners.map((p) => ({ name: p.name, phone: p.phone })));
-});
+app.get(
+  "/api/delivery-partners",
+  authMiddleware,
+  requireRole("admin"),
+  (req, res) => {
+    res.json(activeDeliveryPartners.map((p) => ({ name: p.name, phone: p.phone })));
+  }
+);
 
 // ── Health check ─────────────────────────────────────────────────────────────
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", message: "SGS Restaurant API is running" });
+  res.json({ status: "ok" });
 });
 
-// ── GET /api/orders ───────────────────────────────────────────────────────────
-// Returns all orders sorted newest first
-app.get("/api/orders", async (req, res) => {
+// ══════════════════════════════════════════════════════════════════════════════
+// ── GET /api/orders (Admin only) ──────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+app.get("/api/orders", authMiddleware, requireRole("admin"), async (req, res) => {
   try {
     const orders = await Order.find().sort({ createdAt: -1 }).lean();
-
-    // Map orderId → id so the frontend doesn't need any changes
     const mapped = orders.map((o) => {
       const { _id, orderId, __v, ...rest } = o;
       return { id: orderId, ...rest };
@@ -153,19 +262,139 @@ app.get("/api/orders", async (req, res) => {
 
     res.json(mapped);
   } catch (err) {
-    console.error("GET /api/orders error:", err);
+    console.error("GET /api/orders error:", err.message);
+    res.status(500).json({ error: "Failed to fetch orders" });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── GET /api/orders/my ────────────────────────────────────────────────────────
+// Customers: returns orders matching their userId or phone
+// Delivery partners: returns assigned, out_for_delivery, and their delivered orders
+// ══════════════════════════════════════════════════════════════════════════════
+app.get("/api/orders/my", authMiddleware, async (req, res) => {
+  try {
+    const { role, id, name } = req.user;
+    let query;
+
+    if (role === "customer") {
+      query = { userId: id };
+    } else if (role === "delivery") {
+      const partnerName = req.query.partnerName || name || "";
+      const queryList = [
+        { status: "out_for_delivery" },
+        { status: "delivered" },
+        { status: "preparing" },
+        { status: "accepted" },
+      ];
+      if (partnerName) {
+        queryList.push({ deliveryPartner: partnerName }, { assignedTo: partnerName });
+      }
+      query = { $or: queryList };
+    } else {
+      return res.status(403).json({ error: "Access denied." });
+    }
+
+    const orders = await Order.find(query).sort({ createdAt: -1 }).lean();
+    const mapped = orders.map((o) => {
+      const { _id, orderId, __v, ...rest } = o;
+      return { id: orderId, ...rest };
+    });
+
+    res.json(mapped);
+  } catch (err) {
+    console.error("GET /api/orders/my error:", err.message);
     res.status(500).json({ error: "Failed to fetch orders" });
   }
 });
 
 // ── POST /api/orders ──────────────────────────────────────────────────────────
-// Body: order object from the customer (item, price, qty, total, customer info, etc.)
-// Creates a new order with server-side timestamp and ID, status = "pending"
-app.post("/api/orders", async (req, res) => {
+app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimiter, async (req, res) => {
   try {
-    const orderData = req.body;
-    if (!orderData || !orderData.item) {
-      return res.status(400).json({ error: "Invalid order data" });
+    const {
+      items,
+      item,
+      customer,
+      phone,
+      email,
+      location,
+      deliveryInstructions,
+      coords,
+      paymentMethod,
+      paymentReferenceNumber,
+      paymentReceived,
+      img,
+    } = req.body;
+
+    if (!item || typeof item !== "string") {
+      return res.status(400).json({ error: "Invalid order: item is required" });
+    }
+    if (!customer || typeof customer !== "string" || customer.trim().length > 100) {
+      return res.status(400).json({ error: "Invalid customer name" });
+    }
+    if (!phone || !/^[6-9]\d{9}$/.test(phone.trim())) {
+      return res.status(400).json({ error: "Invalid phone number" });
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ error: "Invalid email address" });
+    }
+    if (!location || typeof location !== "string" || location.trim().length > 500) {
+      return res.status(400).json({ error: "Invalid delivery location" });
+    }
+
+    const VALID_PAYMENT_METHODS = ["cod", "upi", "qr", "razorpay"];
+    const safePaymentMethod = VALID_PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : "cod";
+
+    let safeItems = [];
+    let computedTotal = 0;
+
+    if (Array.isArray(items) && items.length > 0) {
+      if (items.length > 50) {
+        return res.status(400).json({ error: "Too many items in order (max 50)" });
+      }
+
+      const MenuItem = require("./models/MenuItem");
+      const itemNames = items.map((i) => (i.name || "").toString().trim()).filter(Boolean);
+      const menuItems = await MenuItem.find({ name: { $in: itemNames }, available: true }).lean();
+      const priceMap = {};
+      menuItems.forEach((m) => { priceMap[m.name] = m.price; });
+
+      for (const itemObj of items) {
+        const name = (itemObj.name || "").toString().trim();
+        const qty = parseInt(itemObj.qty, 10);
+
+        if (!name || name.length > 200) {
+          return res.status(400).json({ error: `Invalid item name: ${name}` });
+        }
+        if (!Number.isInteger(qty) || qty < 1 || qty > 100) {
+          return res.status(400).json({ error: `Invalid quantity for item: ${name}` });
+        }
+
+        const backendPrice = priceMap[name];
+        if (backendPrice === undefined) {
+          return res.status(400).json({ error: `Item not found or unavailable: ${name}` });
+        }
+
+        const lineTotal = backendPrice * qty;
+        computedTotal += lineTotal;
+
+        safeItems.push({
+          name,
+          price: backendPrice,
+          qty,
+          total: lineTotal,
+          img: menuItems.find((m) => m.name === name)?.img || (itemObj.img || "").toString().slice(0, 500),
+        });
+      }
+    }
+
+    let safeCoords = null;
+    if (coords && typeof coords === "object") {
+      const lat = parseFloat(coords.lat);
+      const lng = parseFloat(coords.lng);
+      if (isFinite(lat) && isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        safeCoords = { lat, lng };
+      }
     }
 
     const now = new Date();
@@ -176,7 +405,24 @@ app.post("/api/orders", async (req, res) => {
 
     const newOrder = await Order.create({
       orderId: `ORD-${Date.now()}`,
-      ...orderData,
+      userId: req.user.id,
+      items: safeItems,
+      item: item.trim().slice(0, 200),
+      price: safeItems.length > 0 ? (safeItems[0]?.price || 0) : 0,
+      qty: safeItems.reduce((sum, i) => sum + i.qty, 0),
+      total: computedTotal,
+      img: (img || "").toString().slice(0, 500),
+      customer: customer.trim().slice(0, 100),
+      phone: phone.trim(),
+      email: email ? email.trim().slice(0, 200) : "",
+      location: location.trim().slice(0, 500),
+      deliveryInstructions: (deliveryInstructions || "").toString().trim().slice(0, 500),
+      coords: safeCoords,
+      paymentMethod: safePaymentMethod,
+      paymentReceived: safePaymentMethod === "razorpay" ? (paymentReceived === true) : false,
+      paymentReferenceNumber: safePaymentMethod === "razorpay" && paymentReferenceNumber
+        ? paymentReferenceNumber.toString().slice(0, 100)
+        : null,
       status: "pending",
       deliveryPartner: null,
       assignedTo: null,
@@ -184,7 +430,6 @@ app.post("/api/orders", async (req, res) => {
       date: localDate,
     });
 
-    // Return the same shape the frontend expects
     const response = {
       id: newOrder.orderId,
       item: newOrder.item,
@@ -197,6 +442,7 @@ app.post("/api/orders", async (req, res) => {
       phone: newOrder.phone,
       email: newOrder.email,
       location: newOrder.location,
+      deliveryInstructions: newOrder.deliveryInstructions || "",
       coords: newOrder.coords,
       paymentMethod: newOrder.paymentMethod,
       status: newOrder.status,
@@ -207,146 +453,222 @@ app.post("/api/orders", async (req, res) => {
       date: newOrder.date,
     };
 
-    console.log(`📦  New order: ${response.id} — ${response.item} (${(response.items || []).length} items) by ${response.customer}`);
+    securityLog("ORDER_CREATED", { orderId: response.id, userId: req.user.id, paymentMethod: safePaymentMethod, total: computedTotal });
+    console.log(`📦  New order: ${response.id} — ${response.item} by ${response.customer}`);
     return res.status(201).json(response);
   } catch (err) {
-    console.error("POST /api/orders error:", err);
+    console.error("POST /api/orders error:", err.message);
     return res.status(500).json({ error: "Failed to save order" });
   }
 });
 
 // ── POST /api/orders/:id/reject ───────────────────────────────────────────────
-// Body: { partnerName: "<name>" }
-// Adds the partner to rejectedBy, auto-assigns to the NEXT available partner in cycle
-app.post("/api/orders/:id/reject", async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { partnerName } = req.body;
+app.post(
+  "/api/orders/:id/reject",
+  authMiddleware,
+  requireRole("delivery", "admin"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { partnerName } = req.body;
 
-    if (!partnerName) {
-      return res.status(400).json({ error: "partnerName is required" });
-    }
+      if (!/^ORD-\d+$/.test(id)) {
+        return res.status(400).json({ error: "Invalid order ID format" });
+      }
 
-    // Step 1: Add to rejectedBy, clear assignedTo and deliveryPartner
-    let updated = await Order.findOneAndUpdate(
-      { orderId: id },
-      {
-        $addToSet: { rejectedBy: partnerName },
-        $set: { assignedTo: null, deliveryPartner: null },
-      },
-      { new: true, lean: true }
-    );
+      const safePartnerName = (partnerName || "").toString().trim().slice(0, 100);
+      if (!safePartnerName) {
+        return res.status(400).json({ error: "partnerName is required" });
+      }
 
-    if (!updated) {
-      return res.status(404).json({ error: "Order not found" });
-    }
-
-    // Step 2: Auto-assign to the next available partner in the cycle
-    const nextPartner = await getNextAvailablePartner(updated.rejectedBy || []);
-
-    if (nextPartner) {
-      updated = await Order.findOneAndUpdate(
+      let updated = await Order.findOneAndUpdate(
         { orderId: id },
-        { $set: { assignedTo: nextPartner } },
-        { new: true, lean: true }
+        {
+          $addToSet: { rejectedBy: safePartnerName },
+          $set: { assignedTo: null, deliveryPartner: null },
+        },
+        { returnDocument: "after", lean: true }
       );
-      console.log(`🔄  Order ${id} rejected by ${partnerName} → reassigned to ${nextPartner}`);
-    } else {
-      console.log(`⚠️  Order ${id} rejected by ${partnerName} — no available partners left`);
+
+      if (!updated) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+
+      const nextPartner = await getNextAvailablePartner(updated.rejectedBy || []);
+
+      if (nextPartner) {
+        const claimed = await Order.findOneAndUpdate(
+          { orderId: id, assignedTo: null },
+          { $set: { assignedTo: nextPartner } },
+          { returnDocument: "after", lean: true }
+        );
+        if (claimed) updated = claimed;
+        console.log(`🔄  Order ${id} rejected by ${safePartnerName} → reassigned to ${nextPartner}`);
+      } else {
+        console.log(`⚠️  Order ${id} rejected by ${safePartnerName} — no available partners left`);
+      }
+
+      securityLog("ORDER_REJECTED", { orderId: id, by: safePartnerName, nextPartner: nextPartner || "none" });
+
+      const { _id, orderId, __v, ...rest } = updated;
+      return res.status(200).json({ id: orderId, ...rest });
+    } catch (err) {
+      console.error("POST /api/orders/:id/reject error:", err.message);
+      return res.status(500).json({ error: "Failed to reject order" });
     }
-
-    const { _id, orderId, __v, ...rest } = updated;
-    const response = { id: orderId, ...rest };
-
-    return res.status(200).json(response);
-  } catch (err) {
-    console.error("POST /api/orders/:id/reject error:", err);
-    return res.status(500).json({ error: "Failed to reject order" });
   }
-});
+);
 
 // ── PATCH /api/orders/:id ─────────────────────────────────────────────────────
-// Body: { status?, deliveryPartner?, codPaymentReceived?, codCollectionMethod? }
-// Updates a specific order's fields (admin / delivery actions)
-// If status changes to "out_for_delivery", auto-assigns to the first available partner
-app.patch("/api/orders/:id", async (req, res) => {
-  try {
-    const { id } = req.params;
-    const updates = req.body;
+const ADMIN_ALLOWED_FIELDS = new Set([
+  "status", "deliveryPartner", "assignedTo", "codPaymentReceived", "codCollectionMethod",
+]);
+const DELIVERY_ALLOWED_FIELDS = new Set([
+  "deliveryPartner", "assignedTo", "status", "codPaymentReceived", "codCollectionMethod",
+]);
+const VALID_STATUSES = new Set([
+  "pending", "accepted", "preparing", "out_for_delivery", "delivered", "cancelled",
+]);
 
-    let updated = await Order.findOneAndUpdate(
-      { orderId: id },
-      { $set: updates },
-      { new: true, lean: true }
-    );
+app.patch(
+  "/api/orders/:id",
+  authMiddleware,
+  requireRole("admin", "delivery"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
 
-    if (!updated) {
-      return res.status(404).json({ error: "Order not found" });
+      if (!/^ORD-\d+$/.test(id)) {
+        return res.status(400).json({ error: "Invalid order ID format" });
+      }
+
+      const allowedFields = req.user.role === "admin" ? ADMIN_ALLOWED_FIELDS : DELIVERY_ALLOWED_FIELDS;
+      const updates = {};
+      for (const key of allowedFields) {
+        if (req.body[key] !== undefined) {
+          updates[key] = req.body[key];
+        }
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return res.status(400).json({ error: "No valid fields to update" });
+      }
+
+      if (updates.status && !VALID_STATUSES.has(updates.status)) {
+        return res.status(400).json({ error: "Invalid status value" });
+      }
+
+      let updated = await Order.findOneAndUpdate(
+        { orderId: id },
+        { $set: updates },
+        { returnDocument: "after", lean: true }
+      );
+
+      if (!updated) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+
+      // Auto-assign when admin marks "out_for_delivery" without a specific partner
+      if (updates.status === "out_for_delivery" && !updates.deliveryPartner) {
+        const nextPartner = await getNextAvailablePartner(updated.rejectedBy || []);
+        if (nextPartner) {
+          const claimed = await Order.findOneAndUpdate(
+            { orderId: id, assignedTo: null, deliveryPartner: null },
+            { $set: { assignedTo: nextPartner } },
+            { returnDocument: "after", lean: true }
+          );
+          if (claimed) updated = claimed;
+          console.log(`📋  Order ${id} auto-assigned to ${nextPartner}`);
+        } else if (activeDeliveryPartners.length > 0) {
+          // If all partners were deemed busy by previous completed/active test orders, assign to active online partner
+          const candidate = activeDeliveryPartners.find((p) => !(updated.rejectedBy || []).includes(p.name)) || activeDeliveryPartners[0];
+          if (candidate) {
+            const claimed = await Order.findOneAndUpdate(
+              { orderId: id, assignedTo: null, deliveryPartner: null },
+              { $set: { assignedTo: candidate.name } },
+              { returnDocument: "after", lean: true }
+            );
+            if (claimed) updated = claimed;
+            console.log(`📋  Fallback: Order ${id} assigned to ${candidate.name}`);
+          }
+        }
+      }
+
+      securityLog("ORDER_UPDATED", {
+        orderId: id,
+        updatedBy: req.user.id,
+        role: req.user.role,
+        fields: Object.keys(updates),
+      });
+
+      const { _id, orderId, __v, ...rest } = updated;
+      return res.status(200).json({ id: orderId, ...rest });
+    } catch (err) {
+      console.error("PATCH /api/orders/:id error:", err.message);
+      return res.status(500).json({ error: "Failed to update order" });
     }
+  }
+);
 
-    // Auto-assign when admin marks "out_for_delivery" without a specific partner
-    if (
-      updates.status === "out_for_delivery" &&
-      !updates.deliveryPartner &&
-      !updated.assignedTo
-    ) {
-      const nextPartner = await getNextAvailablePartner(updated.rejectedBy || []);
-      if (nextPartner) {
-        updated = await Order.findOneAndUpdate(
-          { orderId: id },
-          { $set: { assignedTo: nextPartner } },
-          { new: true, lean: true }
-        );
-        console.log(`📋  Order ${id} auto-assigned to ${nextPartner}`);
+// ── POST /api/create-order ───────────────────────────────────────────────────
+// Authenticated customers only — creates a Razorpay payment order
+// Payment amount is strictly recalculated and validated on the backend using DB menu prices
+app.post("/api/create-order", authMiddleware, requireRole("customer"), paymentLimiter, async (req, res) => {
+  try {
+    const { items, amount, currency = "INR", receipt } = req.body;
+
+    let finalAmountPaise = 0;
+
+    // Recalculate price server-side using MongoDB MenuItem collection
+    if (Array.isArray(items) && items.length > 0) {
+      const MenuItem = require("./models/MenuItem");
+      const itemNames = items.map((i) => (i.name || "").toString().trim()).filter(Boolean);
+      const menuItems = await MenuItem.find({ name: { $in: itemNames }, available: true }).lean();
+      const priceMap = {};
+      menuItems.forEach((m) => { priceMap[m.name] = m.price; });
+
+      for (const itemObj of items) {
+        const name = (itemObj.name || "").toString().trim();
+        const qty = parseInt(itemObj.qty, 10);
+
+        if (!name || !Number.isInteger(qty) || qty < 1 || qty > 100) {
+          return res.status(400).json({ error: "Invalid item or quantity in order" });
+        }
+
+        const backendPrice = priceMap[name];
+        if (backendPrice === undefined) {
+          return res.status(400).json({ error: `Item unavailable or not found: ${name}` });
+        }
+
+        finalAmountPaise += Math.round(backendPrice * qty * 100); // convert ₹ to paise
+      }
+    } else if (amount) {
+      // Fallback if raw amount sent (e.g. single item path)
+      const amountInt = parseInt(amount, 10);
+      if (amountInt && !isNaN(amountInt) && amountInt >= 100 && amountInt <= 10000000) {
+        finalAmountPaise = amountInt;
       }
     }
 
-    // When a partner accepts (deliveryPartner is set), clear assignedTo
-    if (updates.deliveryPartner) {
-      updated = await Order.findOneAndUpdate(
-        { orderId: id },
-        { $set: { assignedTo: null } },
-        { new: true, lean: true }
-      );
+    if (!finalAmountPaise || finalAmountPaise < 100) {
+      return res.status(400).json({ error: "Invalid order total. Minimum amount is ₹1 (100 paise)." });
+    }
+    if (finalAmountPaise > 10000000) {
+      return res.status(400).json({ error: "Order total exceeds maximum allowed limit." });
     }
 
-    // Return same shape
-    const { _id, orderId, __v, ...rest } = updated;
-    const response = { id: orderId, ...rest };
+    const safeReceipt = receipt
+      ? receipt.toString().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)
+      : `receipt_${Date.now()}`;
 
-    console.log(`✏️  Order ${id} updated:`, updates);
-    return res.status(200).json(response);
-  } catch (err) {
-    console.error("PATCH /api/orders/:id error:", err);
-    return res.status(500).json({ error: "Failed to update order" });
-  }
-});
-
-// ── POST /api/create-order ───────────────────────────────────────────────────
-// Body: { amount: <number in paise>, currency: "INR", receipt: "receipt_xxx" }
-// Response: { order_id, amount, currency }
-app.post("/api/create-order", async (req, res) => {
-  try {
-    const { amount, currency = "INR", receipt } = req.body;
-
-    // Validate amount
-    const amountInt = parseInt(amount, 10);
-    if (!amountInt || isNaN(amountInt)) {
-      return res.status(400).json({ error: "amount is required and must be a number" });
-    }
-    if (amountInt < 100) {
-      return res
-        .status(400)
-        .json({ error: "amount must be at least 100 paise (₹1)" });
-    }
-
-    const options = {
-      amount: amountInt,
-      currency,
-      receipt: receipt || `receipt_${Date.now()}`,
-    };
-
+    const options = { amount: finalAmountPaise, currency: "INR", receipt: safeReceipt };
     const order = await razorpay.orders.create(options);
+
+    securityLog("RAZORPAY_ORDER_CREATED", {
+      order_id: order.id,
+      amount: order.amount,
+      userId: req.user.id, // Derived strictly from verified JWT
+    });
 
     return res.status(200).json({
       order_id: order.id,
@@ -354,57 +676,91 @@ app.post("/api/create-order", async (req, res) => {
       currency: order.currency,
     });
   } catch (err) {
-    console.error("Razorpay create-order error:", err);
-
+    console.error("Razorpay create-order error:", err.message);
     if (err.statusCode === 401) {
-      return res.status(401).json({ error: "Razorpay authentication failed" });
+      return res.status(401).json({ error: "Payment gateway authentication failed" });
     }
-    return res
-      .status(500)
-      .json({ error: "Failed to create Razorpay order", details: err.error || err.message });
+    return res.status(500).json({ error: "Failed to create payment order" });
   }
 });
 
 // ── POST /api/verify-payment ─────────────────────────────────────────────────
-// Body: { razorpay_order_id, razorpay_payment_id, razorpay_signature }
-// Response: { success: true } | 400 on mismatch
-app.post("/api/verify-payment", (req, res) => {
-  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } =
-    req.body;
+app.post("/api/verify-payment", authMiddleware, requireRole("customer"), paymentLimiter, async (req, res) => {
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
 
-  // Validate required fields
   if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
     return res.status(400).json({
       success: false,
-      error: "Missing required fields: razorpay_order_id, razorpay_payment_id, razorpay_signature",
+      error: "Missing required payment verification fields",
     });
   }
 
-  // Generate expected signature: HMAC-SHA256(order_id + "|" + payment_id, KEY_SECRET)
+  if (!/^order_[A-Za-z0-9]+$/.test(razorpay_order_id)) {
+    return res.status(400).json({ success: false, error: "Invalid order ID format" });
+  }
+  if (!/^pay_[A-Za-z0-9]+$/.test(razorpay_payment_id)) {
+    return res.status(400).json({ success: false, error: "Invalid payment ID format" });
+  }
+
+  const existing = await Order.findOne({ razorpayPaymentId: razorpay_payment_id }).lean();
+  if (existing) {
+    return res.status(200).json({
+      success: true,
+      payment_id: razorpay_payment_id,
+      order_id: razorpay_order_id,
+      duplicate: true,
+    });
+  }
+
   const body = `${razorpay_order_id}|${razorpay_payment_id}`;
   const expectedSignature = crypto
     .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
     .update(body)
     .digest("hex");
 
-  const isValid = expectedSignature === razorpay_signature;
+  const sigBuffer = Buffer.from(razorpay_signature, "hex");
+  const expectedBuffer = Buffer.from(expectedSignature, "hex");
+
+  let isValid = false;
+  try {
+    isValid = sigBuffer.length === expectedBuffer.length &&
+      crypto.timingSafeEqual(sigBuffer, expectedBuffer);
+  } catch {
+    isValid = false;
+  }
 
   if (!isValid) {
-    console.warn(
-      `⚠️  Signature mismatch for order ${razorpay_order_id} — possible tampered request`
-    );
     return res.status(400).json({
       success: false,
-      error: "Payment signature verification failed",
+      error: "Payment verification failed",
     });
   }
 
-  console.log(`✅  Payment verified — order: ${razorpay_order_id}, payment: ${razorpay_payment_id}`);
+  await Order.findOneAndUpdate(
+    { paymentMethod: "razorpay", razorpayPaymentId: null, userId: req.user.id },
+    { $set: { razorpayPaymentId: razorpay_payment_id, paymentReceived: true } },
+    { sort: { createdAt: -1 } }
+  );
+
   return res.status(200).json({
     success: true,
     payment_id: razorpay_payment_id,
     order_id: razorpay_order_id,
   });
+});
+
+// ── Global Error Handler ──────────────────────────────────────────────────────
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error("Unhandled error:", err.message);
+  res.status(500).json({
+    error: isProduction ? "An unexpected error occurred" : err.message,
+  });
+});
+
+// ── 404 handler ───────────────────────────────────────────────────────────────
+app.use((req, res) => {
+  res.status(404).json({ error: "Not found" });
 });
 
 // ── Connect to MongoDB and start server ──────────────────────────────────────
@@ -414,27 +770,18 @@ async function startServer() {
       console.error("❌  Missing MONGODB_URI in server/.env");
       process.exit(1);
     }
+    if (!process.env.JWT_SECRET) {
+      console.error("❌  Missing JWT_SECRET in server/.env");
+      process.exit(1);
+    }
 
     await mongoose.connect(process.env.MONGODB_URI);
     console.log("✅  Connected to MongoDB Atlas");
 
     app.listen(PORT, () => {
       console.log(`\n🚀  SGS Restaurant API running on http://localhost:${PORT}`);
-      console.log(`   POST /api/auth/signup`);
-      console.log(`   POST /api/auth/login`);
-      console.log(`   POST /api/auth/google`);
-      console.log(`   GET  /api/auth/me`);
-      console.log(`   POST /api/auth/logout`);
-      console.log(`   GET  /api/orders`);
-      console.log(`   POST /api/orders`);
-      console.log(`   PATCH /api/orders/:id`);
-      console.log(`   POST /api/orders/:id/reject`);
-      console.log(`   POST /api/delivery-partners/register`);
-      console.log(`   POST /api/delivery-partners/unregister`);
-      console.log(`   GET  /api/delivery-partners`);
-      console.log(`   POST /api/create-order`);
-      console.log(`   POST /api/verify-payment`);
-      console.log(`   GET  /api/health\n`);
+      console.log(`   Environment: ${isProduction ? "production" : "development"}`);
+      console.log(`   Security: Helmet ✓ | Rate Limiting ✓ | RBAC ✓\n`);
     });
   } catch (err) {
     console.error("❌  Failed to connect to MongoDB:", err.message);

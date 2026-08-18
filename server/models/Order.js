@@ -8,6 +8,12 @@ const orderSchema = new mongoose.Schema(
       unique: true,
       index: true,
     },
+    // Link to authenticated user — used for IDOR protection
+    userId: {
+      type: String,
+      index: true,
+      default: null,
+    },
     item: {
       type: String,
       required: true,
@@ -52,6 +58,10 @@ const orderSchema = new mongoose.Schema(
     location: {
       type: String,
     },
+    deliveryInstructions: {
+      type: String,
+      default: "",
+    },
     coords: {
       lat: Number,
       lng: Number,
@@ -63,7 +73,7 @@ const orderSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "preparing", "out-for-delivery", "delivered", "cancelled"],
+      enum: ["pending", "accepted", "preparing", "out_for_delivery", "delivered", "cancelled"],
       default: "pending",
     },
     deliveryPartner: {
@@ -86,7 +96,7 @@ const orderSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
-    transactionId: {
+    paymentReferenceNumber: {
       type: String,
     },
     codPaymentReceived: {
@@ -94,6 +104,16 @@ const orderSchema = new mongoose.Schema(
     },
     codCollectionMethod: {
       type: String,
+    },
+    // Razorpay payment IDs for idempotency and audit trail
+    razorpayOrderId: {
+      type: String,
+      default: null,
+    },
+    razorpayPaymentId: {
+      type: String,
+      default: null,
+      sparse: true,
     },
   },
   {

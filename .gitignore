@@ -27,3 +27,13 @@ yarn-error.log*
 # Backend
 /server/node_modules
 /server/.env
+
+# ── SECURITY: Never commit local data, secrets, or credential files ──────────
+/server/data/
+*.csv
+Backup-codes*.txt
+rzp-*.csv
+*-key*.csv
+*secret*.txt
+*credentials*.txt
+*credentials*.csv

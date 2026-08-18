@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useState } from "react";
 import "../App.css";
 import { CartContext } from "../context/CartContext";
 import { MenuContext } from "../context/MenuContext";
@@ -52,67 +52,74 @@ function MenuItemButton({ item }) {
     );
 }
 
+function MenuCard({ item, extraClass = "" }) {
+    const [expanded, setExpanded] = useState(false);
+
+    const handleCardClick = (e) => {
+        // Don't toggle if user clicked the button
+        if (e.target.closest("button")) return;
+        if (item.desc) setExpanded((prev) => !prev);
+    };
+
+    return (
+        <div
+            className={`menu-card ${extraClass} ${expanded ? "desc-expanded" : ""}`}
+            onClick={handleCardClick}
+            style={{ cursor: item.desc ? "pointer" : "default" }}
+        >
+            <div className="menu-card-img-wrap">
+                <img src={item.img} alt={item.name} className={extraClass === "beverages-card" ? "beverage-img" : ""} />
+            </div>
+            <div className="menu-card-body">
+                <h3>{item.name}</h3>
+                <div className="price">₹{item.price}</div>
+                {item.desc && <p className="desc">{item.desc}</p>}
+                <div className="menu-card-footer">
+                    <MenuItemButton item={item} />
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export default function Menu() {
     const { menu } = useContext(MenuContext);
+
+    const brunchItems = menu?.brunch || [];
+    const eveningItems = menu?.evening || [];
+    const beverageItems = menu?.beverages || [];
 
     return (
         <div className="menu-page">
 
             <h2 className="menu-section-title-top">🍽️ BRUNCH MENU (10 AM – 3 PM)</h2>
             <div className="menu-grid">
-                {menu.brunch.map((item, index) => (
-                    <div className="menu-card" key={item.id || index}>
-                        <div className="menu-card-img-wrap">
-                            <img src={item.img} alt={item.name} />
-                        </div>
-                        <div className="menu-card-body">
-                            <h3>{item.name}</h3>
-                            <div className="price">₹{item.price}</div>
-                            {item.desc && <p className="desc">{item.desc}</p>}
-                            <div className="menu-card-footer">
-                                <MenuItemButton item={item} />
-                            </div>
-                        </div>
-                    </div>
+                {brunchItems.map((item, index) => (
+                    <MenuCard key={item.id || index} item={item} />
                 ))}
+                {brunchItems.length === 0 && (
+                    <p style={{ color: "#666", padding: "10px" }}>No items available in Brunch.</p>
+                )}
             </div>
 
             <h2 className="menu-section-title">🌆 EVENING MENU (6 PM TO 10 PM)</h2>
             <div className="menu-grid">
-                {menu.evening.map((item, index) => (
-                    <div className="menu-card" key={item.id || index}>
-                        <div className="menu-card-img-wrap">
-                            <img src={item.img} alt={item.name} />
-                        </div>
-                        <div className="menu-card-body">
-                            <h3>{item.name}</h3>
-                            <div className="price">₹{item.price}</div>
-                            {item.desc && <p className="desc">{item.desc}</p>}
-                            <div className="menu-card-footer">
-                                <MenuItemButton item={item} />
-                            </div>
-                        </div>
-                    </div>
+                {eveningItems.map((item, index) => (
+                    <MenuCard key={item.id || index} item={item} />
                 ))}
+                {eveningItems.length === 0 && (
+                    <p style={{ color: "#666", padding: "10px" }}>No items available in Evening menu.</p>
+                )}
             </div>
 
             <h2 className="menu-section-title">🥤 BEVERAGES</h2>
             <div className="menu-grid">
-                {menu.beverages.map((item, index) => (
-                    <div className="menu-card beverages-card" key={item.id || index}>
-                        <div className="menu-card-img-wrap">
-                            <img src={item.img} alt={item.name} className="beverage-img" />
-                        </div>
-                        <div className="menu-card-body">
-                            <h3>{item.name}</h3>
-                            <div className="price">₹{item.price}</div>
-                            {item.desc && <p className="desc">{item.desc}</p>}
-                            <div className="menu-card-footer">
-                                <MenuItemButton item={item} />
-                            </div>
-                        </div>
-                    </div>
+                {beverageItems.map((item, index) => (
+                    <MenuCard key={item.id || index} item={item} extraClass="beverages-card" />
                 ))}
+                {beverageItems.length === 0 && (
+                    <p style={{ color: "#666", padding: "10px" }}>No beverages available.</p>
+                )}
             </div>
 
         </div>

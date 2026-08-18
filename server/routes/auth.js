@@ -6,7 +6,8 @@ const authMiddleware = require("../middleware/authMiddleware");
 // Public routes
 router.post("/signup", authController.signup);
 router.post("/login", authController.login);
-router.post("/google", authController.googleLogin);
+router.post("/google", authController.googleLogin);           // ID token flow
+router.post("/google-token", authController.googleTokenLogin); // access token flow (custom button)
 router.post("/logout", authController.logout);
 
 // Protected routes

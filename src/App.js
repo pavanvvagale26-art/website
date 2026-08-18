@@ -1,5 +1,5 @@
 import React, { useLayoutEffect } from "react";
-import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import Home from "./components/Home";
 import Menu from "./components/Menu";
@@ -10,11 +10,11 @@ import Cart from "./components/Cart";
 import AdminPanel from "./components/AdminPanel";
 import DeliveryPanel from "./components/DeliveryPanel";
 import MyOrders from "./components/MyOrders";
-import TrackOrder from "./components/TrackOrder";
 import AllReviews from "./components/AllReviews";
 import LoginModal from "./components/LoginModal";
 import CustomerAuthModal from "./components/CustomerAuthModal";
 import Toast from "./components/Toast";
+import LiveOrderFloatingBanner from "./components/LiveOrderFloatingBanner";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import { CartProvider } from "./context/CartContext";
@@ -62,6 +62,7 @@ function App() {
                   <LoginModal />
                   <CustomerAuthModal />
                   <Toast />
+                  <LiveOrderFloatingBanner />
                   <Routes>
                     {/* Public routes — auth pages */}
                     <Route path="/login" element={<Login />} />
@@ -75,7 +76,7 @@ function App() {
                     <Route path="/contact" element={<Contact />} />
                     <Route path="/cart" element={<Cart />} />
                     <Route path="/my-orders" element={<MyOrders />} />
-                    <Route path="/track-order" element={<TrackOrder />} />
+                    <Route path="/track-order" element={<Navigate to="/my-orders" replace />} />
                     <Route path="/reviews" element={<AllReviews />} />
 
                     {/* Admin / Delivery panels — use their own LoginModal auth */}

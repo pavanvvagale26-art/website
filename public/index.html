@@ -19,6 +19,18 @@
     rel="stylesheet" />
   <title>SGS Nonveg Gundu Palav | Authentic South Indian Restaurant – Bengaluru</title>
   <!-- Google Identity Services SDK for Google Sign-In -->
+  <!-- Google Maps JavaScript API — callback defined first -->
+  <script>
+    window.googleMapsReady = false;
+    window.initGoogleMaps = function() {
+      window.googleMapsReady = true;
+      window.dispatchEvent(new Event('google-maps-ready'));
+    };
+  </script>
+  <script async
+    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDro2ptJvCKDUkwEQcZMA4gZ0RR1BGM2_g&libraries=geometry&callback=initGoogleMaps">
+  </script>
+
 
 </head>
 

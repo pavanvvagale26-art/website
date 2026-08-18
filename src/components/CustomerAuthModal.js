@@ -1,5 +1,6 @@
 import React, { useState, useContext, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { useGoogleLogin } from "@react-oauth/google";
 import { AuthContext } from "../context/AuthContext";
 import {
   FaTimes,
@@ -12,8 +13,15 @@ import {
   FaSignInAlt,
   FaUserPlus,
   FaCheckCircle,
+  FaGoogle,
 } from "react-icons/fa";
 import "../App.css";
+
+// Detect Gmail / Google-managed email
+function isGoogleEmail(email) {
+  const lower = (email || "").toLowerCase().trim();
+  return lower.endsWith("@gmail.com") || lower.endsWith("@googlemail.com");
+}
 
 export default function CustomerAuthModal() {
   const navigate = useNavigate();
@@ -22,6 +30,7 @@ export default function CustomerAuthModal() {
     setShowCustomerAuthModal,
     login,
     signup,
+    googleTokenLogin,
     loading: authLoading,
   } = useContext(AuthContext);
 
@@ -33,6 +42,7 @@ export default function CustomerAuthModal() {
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
+  const [loginGoogleHint, setLoginGoogleHint] = useState(false);
 
   // Sign Up fields
   const [signupName, setSignupName] = useState("");
@@ -44,6 +54,10 @@ export default function CustomerAuthModal() {
   const [showSignupConfirm, setShowSignupConfirm] = useState(false);
   const [signupError, setSignupError] = useState("");
   const [signupLoading, setSignupLoading] = useState(false);
+  const [signupGoogleHint, setSignupGoogleHint] = useState(false);
+
+  // Google loading
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   // Success state
   const [showSuccess, setShowSuccess] = useState(false);
@@ -56,38 +70,25 @@ export default function CustomerAuthModal() {
   }, [showCustomerAuthModal]);
 
   const resetAll = () => {
-    setLoginEmail("");
-    setLoginPassword("");
-    setShowLoginPassword(false);
-    setLoginError("");
-    setLoginLoading(false);
-    setSignupName("");
-    setSignupEmail("");
-    setSignupPhone("");
-    setSignupPassword("");
-    setSignupConfirm("");
-    setShowSignupPassword(false);
-    setShowSignupConfirm(false);
-    setSignupError("");
-    setSignupLoading(false);
-    setShowSuccess(false);
-    setActiveTab("signin");
+    setLoginEmail(""); setLoginPassword(""); setShowLoginPassword(false);
+    setLoginError(""); setLoginLoading(false); setLoginGoogleHint(false);
+    setSignupName(""); setSignupEmail(""); setSignupPhone("");
+    setSignupPassword(""); setSignupConfirm(""); setShowSignupPassword(false);
+    setShowSignupConfirm(false); setSignupError(""); setSignupLoading(false);
+    setSignupGoogleHint(false); setShowSuccess(false); setActiveTab("signin");
+    setGoogleLoading(false);
   };
 
-  const handleClose = () => {
-    setShowCustomerAuthModal(false);
-  };
+  const handleClose = () => setShowCustomerAuthModal(false);
 
   // ─── Sign In Submit ───
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setLoginError("");
-
     if (!loginEmail || !loginPassword) {
       setLoginError("Please fill in all fields.");
       return;
     }
-
     setLoginLoading(true);
     const result = await login(loginEmail, loginPassword);
     setLoginLoading(false);
@@ -95,15 +96,17 @@ export default function CustomerAuthModal() {
     if (result.success && !result.needsSetup) {
       handleClose();
       const role = result.user?.role;
-      if (role === "admin") {
-        navigate("/admin");
-      } else if (role === "delivery") {
-        navigate("/delivery");
-      }
+      if (role === "admin") navigate("/admin");
+      else if (role === "delivery") navigate("/delivery");
     } else if (result.needsSetup) {
       handleClose();
     } else if (!result.success) {
-      setLoginError(result.message || "Login failed.");
+      if (result.message && result.message.toLowerCase().includes("google sign-in")) {
+        setLoginGoogleHint(true);
+        setLoginError("");
+      } else {
+        setLoginError(result.message || "Login failed.");
+      }
     }
   };
 
@@ -123,55 +126,73 @@ export default function CustomerAuthModal() {
   const handleSignupSubmit = async (e) => {
     e.preventDefault();
     setSignupError("");
-
     const validation = validateSignup();
-    if (validation) {
-      setSignupError(validation);
-      return;
-    }
+    if (validation) { setSignupError(validation); return; }
 
     setSignupLoading(true);
-    const result = await signup(
-      signupName,
-      signupEmail,
-      signupPhone,
-      signupPassword,
-      signupConfirm
-    );
+    const result = await signup(signupName, signupEmail, signupPhone, signupPassword, signupConfirm);
     setSignupLoading(false);
 
     if (result.success) {
-      // Show success message, then switch to sign in tab
       setShowSuccess(true);
       setTimeout(() => {
         setShowSuccess(false);
         setActiveTab("signin");
-        // Keep login fields empty as requested
-        setLoginEmail("");
-        setLoginPassword("");
-        // Clear signup fields
-        setSignupName("");
-        setSignupEmail("");
-        setSignupPhone("");
-        setSignupPassword("");
-        setSignupConfirm("");
+        setLoginEmail(""); setLoginPassword("");
+        setSignupName(""); setSignupEmail(""); setSignupPhone("");
+        setSignupPassword(""); setSignupConfirm("");
       }, 2500);
     } else {
-      setSignupError(result.message || "Signup failed.");
+      if (result.message && result.message.toLowerCase().includes("google sign-in")) {
+        setSignupGoogleHint(true);
+        setSignupError("");
+      } else {
+        setSignupError(result.message || "Signup failed.");
+      }
     }
   };
+
+  // ─── Google Sign-In / Sign-Up ───
+  const handleGoogleAuth = useGoogleLogin({
+    flow: "implicit",
+    onSuccess: async (tokenResponse) => {
+      setGoogleLoading(true);
+      setLoginError("");
+      setSignupError("");
+      try {
+        const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+        });
+        const userInfo = await infoRes.json();
+        const result = await googleTokenLogin(tokenResponse.access_token, userInfo);
+        if (result.success) {
+          handleClose();
+          navigate("/");
+        } else {
+          setLoginError(result.message || "Google Sign-In failed.");
+        }
+      } catch {
+        setLoginError("Google Sign-In failed. Please try again.");
+      }
+      setGoogleLoading(false);
+    },
+    onError: () => {
+      setLoginError("Google Sign-In was cancelled or failed.");
+    },
+  });
 
   if (!showCustomerAuthModal) return null;
 
   return (
     <div className="cust-auth-overlay" onClick={handleClose}>
       <div className="cust-auth-modal" onClick={(e) => e.stopPropagation()}>
+
         {/* Close Button */}
         <button className="cust-auth-close" onClick={handleClose}>
           <FaTimes />
         </button>
 
-        {/* Success Animation Overlay */}
+        {/* Success Overlay */}
         {showSuccess && (
           <div className="cust-auth-success-overlay">
             <div className="cust-auth-success-icon">
@@ -205,7 +226,7 @@ export default function CustomerAuthModal() {
           </button>
         </div>
 
-        {/* ═══ SIGN IN FORM ═══ */}
+        {/* ══ SIGN IN FORM ══ */}
         {activeTab === "signin" && (
           <form onSubmit={handleLoginSubmit} className="cust-auth-form">
             <div className="cust-auth-input-group">
@@ -214,11 +235,32 @@ export default function CustomerAuthModal() {
                 type="email"
                 placeholder="Email Address"
                 value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
+                onChange={(e) => {
+                  setLoginEmail(e.target.value);
+                  setLoginGoogleHint(isGoogleEmail(e.target.value));
+                }}
                 autoComplete="email"
                 autoFocus
               />
             </div>
+
+            {/* Gmail hint for Sign In */}
+            {loginGoogleHint && (
+              <div className="cust-auth-google-hint">
+                <FaGoogle className="cust-auth-google-hint-icon" />
+                <span>
+                  Looks like a Google email!{" "}
+                  <button
+                    type="button"
+                    className="cust-auth-google-hint-link"
+                    onClick={() => handleGoogleAuth()}
+                  >
+                    Sign in with Google
+                  </button>{" "}
+                  for a faster experience.
+                </span>
+              </div>
+            )}
 
             <div className="cust-auth-input-group">
               <FaLock className="cust-auth-input-icon" />
@@ -241,6 +283,26 @@ export default function CustomerAuthModal() {
 
             {loginError && <div className="cust-auth-error">{loginError}</div>}
 
+            {/* OR divider */}
+            <div className="cust-auth-divider"><span>OR</span></div>
+
+            {/* Google Sign-In button */}
+            <button
+              type="button"
+              className="cust-auth-google-btn"
+              onClick={() => handleGoogleAuth()}
+              disabled={googleLoading}
+            >
+              <svg className="cust-auth-google-svg" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+              </svg>
+              {googleLoading ? "Signing in..." : "Sign in with Google"}
+            </button>
+
+            {/* Red Sign In submit button — at the end after Google button */}
             <button
               type="submit"
               className="cust-auth-submit"
@@ -249,9 +311,7 @@ export default function CustomerAuthModal() {
               {loginLoading || authLoading ? (
                 <span className="cust-auth-spinner" />
               ) : (
-                <>
-                  <FaSignInAlt /> Sign In
-                </>
+                <><FaSignInAlt /> Sign In</>
               )}
             </button>
 
@@ -264,7 +324,7 @@ export default function CustomerAuthModal() {
           </form>
         )}
 
-        {/* ═══ SIGN UP FORM ═══ */}
+        {/* ══ SIGN UP FORM ══ */}
         {activeTab === "signup" && !showSuccess && (
           <form onSubmit={handleSignupSubmit} className="cust-auth-form">
             <div className="cust-auth-input-group">
@@ -285,10 +345,31 @@ export default function CustomerAuthModal() {
                 type="email"
                 placeholder="Email Address"
                 value={signupEmail}
-                onChange={(e) => setSignupEmail(e.target.value)}
+                onChange={(e) => {
+                  setSignupEmail(e.target.value);
+                  setSignupGoogleHint(isGoogleEmail(e.target.value));
+                }}
                 autoComplete="email"
               />
             </div>
+
+            {/* Gmail hint for Sign Up */}
+            {signupGoogleHint && (
+              <div className="cust-auth-google-hint">
+                <FaGoogle className="cust-auth-google-hint-icon" />
+                <span>
+                  Looks like a Google email!{" "}
+                  <button
+                    type="button"
+                    className="cust-auth-google-hint-link"
+                    onClick={() => handleGoogleAuth()}
+                  >
+                    Sign up with Google
+                  </button>{" "}
+                  for a faster, easier experience.
+                </span>
+              </div>
+            )}
 
             <div className="cust-auth-input-group">
               <FaPhone className="cust-auth-input-icon" />
@@ -342,6 +423,26 @@ export default function CustomerAuthModal() {
 
             {signupError && <div className="cust-auth-error">{signupError}</div>}
 
+            {/* OR divider */}
+            <div className="cust-auth-divider"><span>OR</span></div>
+
+            {/* Google Sign-Up button */}
+            <button
+              type="button"
+              className="cust-auth-google-btn"
+              onClick={() => handleGoogleAuth()}
+              disabled={googleLoading}
+            >
+              <svg className="cust-auth-google-svg" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+              </svg>
+              {googleLoading ? "Signing up..." : "Sign up with Google"}
+            </button>
+
+            {/* Red Create Account submit button — at the end after Google button */}
             <button
               type="submit"
               className="cust-auth-submit cust-auth-submit-signup"
@@ -350,9 +451,7 @@ export default function CustomerAuthModal() {
               {signupLoading || authLoading ? (
                 <span className="cust-auth-spinner" />
               ) : (
-                <>
-                  <FaUserPlus /> Create Account
-                </>
+                <><FaUserPlus /> Create Account</>
               )}
             </button>
 
@@ -364,6 +463,7 @@ export default function CustomerAuthModal() {
             </p>
           </form>
         )}
+
       </div>
     </div>
   );

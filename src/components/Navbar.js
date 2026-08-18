@@ -129,10 +129,12 @@ export default function Navbar() {
             <button
               className={`nav-profile-btn ${user ? "nav-profile-logged-in" : ""}`}
               onClick={handleProfileClick}
-              title={user ? user.name : "Sign In"}
+              title={user ? (user.name || user.email || "Profile") : "Sign In"}
             >
               <FaUserCircle className="nav-profile-icon" />
-              <span className="nav-profile-name">{user ? user.name.split(" ")[0] : "Login"}</span>
+              <span className="nav-profile-name">
+                {user ? (user.name ? user.name.split(" ")[0] : (user.email ? user.email.split("@")[0] : "User")) : "Login"}
+              </span>
             </button>
 
             {/* Profile Dropdown */}
@@ -141,8 +143,8 @@ export default function Navbar() {
                 <div className="nav-profile-dropdown-header">
                   <FaUserCircle className="nav-dropdown-avatar" />
                   <div className="nav-dropdown-info">
-                    <span className="nav-dropdown-name">{user.name || "User"}</span>
-                    <span className="nav-dropdown-email">{user.email}</span>
+                    <span className="nav-dropdown-name">{user.name || user.email || "User"}</span>
+                    <span className="nav-dropdown-email">{user.email || ""}</span>
                   </div>
                 </div>
                 <div className="nav-profile-dropdown-divider" />

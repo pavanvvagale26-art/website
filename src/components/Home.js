@@ -5,15 +5,22 @@ import { useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 import { ReviewContext } from "../context/ReviewContext";
 import { GalleryContext } from "../context/GalleryContext";
-
-
-
+import { MenuContext } from "../context/MenuContext";
 
 export default function Home() {
   const navigate = useNavigate();
   const { user, setShowCustomerAuthModal } = useContext(AuthContext);
   const { reviews, addReview, averageRating, totalReviews } = useContext(ReviewContext);
   const { gallery } = useContext(GalleryContext);
+  const { menu } = useContext(MenuContext);
+
+  // Derive preview menu items dynamically from MenuContext
+  const allMenuItems = [
+    ...(menu?.brunch || []),
+    ...(menu?.evening || []),
+    ...(menu?.beverages || []),
+  ];
+  const previewMenu = allMenuItems.slice(0, 4);
 
   // Review form state
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -145,26 +152,36 @@ export default function Home() {
         <p>Discover the rich flavors of South India through our carefully crafted menu.</p>
 
         <div className="menu-grid">
-          <div className="menu-card">
-            <img src="/menu/chicken-palav.jpg" alt="Chicken Palav" />
-            <h4>Chicken Palav</h4>
-          </div>
+          {previewMenu.length > 0 ? (
+            previewMenu.map((item, idx) => (
+              <div key={item.id || idx} className="menu-card" onClick={() => goTo("/menu")} style={{ cursor: "pointer" }}>
+                <img src={item.img} alt={item.name} />
+                <h4>{item.name}</h4>
+              </div>
+            ))
+          ) : (
+            <>
+              <div className="menu-card">
+                <img src="/menu/chicken-palav.jpg" alt="Chicken Palav" />
+                <h4>Chicken Palav</h4>
+              </div>
 
-          <div className="menu-card">
-            <img src="/menu/mutton.jpg" alt="Mutton Palav" />
-            <h4>Mutton Palav</h4>
-          </div>
+              <div className="menu-card">
+                <img src="/menu/mutton.jpg" alt="Mutton Palav" />
+                <h4>Mutton Palav</h4>
+              </div>
 
-          <div className="menu-card">
-            <img src="/menu/kshatriya.jpg" alt="Kshatriya" />
-            <h4>Chicken Kshatriya</h4>
-          </div>
+              <div className="menu-card">
+                <img src="/menu/kshatriya.jpg" alt="Kshatriya" />
+                <h4>Chicken Kshatriya</h4>
+              </div>
 
-          <div className="menu-card">
-            <img src="/menu/chilly.jpg" alt="Chilly Chicken" />
-            <h4> Chilly Chicken </h4>
-        </div>
-        
+              <div className="menu-card">
+                <img src="/menu/chilly.jpg" alt="Chilly Chicken" />
+                <h4>Chilly Chicken</h4>
+              </div>
+            </>
+          )}
         </div>
           <button className="btnn-red" onClick={() => goTo("/menu")}>View More</button>
       </section>
@@ -308,13 +325,13 @@ export default function Home() {
       <p>Press</p>
     </div>
 
-    {/* Delivery Info */}
+    {/* Quick Links */}
     <div className="footer-column">
-      <h3>DELIVERY INFO</h3>
-      <p>Swiggy</p>
-      <p>Zomato</p>
-      <p>Returns Policy</p>
-      <p>Privacy Policy</p>
+      <h3>QUICK LINKS</h3>
+      <p onClick={() => goTo("/menu")} style={{ cursor: "pointer" }}>Menu</p>
+      <p onClick={() => goTo("/about")} style={{ cursor: "pointer" }}>About Us</p>
+      <p onClick={() => goTo("/gallery")} style={{ cursor: "pointer" }}>Gallery</p>
+      <p onClick={() => goTo("/my-orders")} style={{ cursor: "pointer" }}>My Orders</p>
     </div>
 
     {/* Social Media Section */}

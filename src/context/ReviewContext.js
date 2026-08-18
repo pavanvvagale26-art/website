@@ -42,13 +42,30 @@ export function ReviewProvider({ children }) {
   const [reviews, setReviews] = useState(() => {
     const saved = localStorage.getItem("sgs_reviews");
     if (saved) {
-      return JSON.parse(saved);
+      try {
+        const parsed = JSON.parse(saved);
+        // Filter out vagale2 review
+        const cleaned = parsed.filter(
+          (r) => r.name !== "vagale2" && !r.name?.toLowerCase().includes("vagale2") && r.text !== "its very tasty"
+        );
+        localStorage.setItem("sgs_reviews", JSON.stringify(cleaned));
+        return cleaned;
+      } catch {
+        return initialReviews;
+      }
     }
     return initialReviews;
   });
 
   useEffect(() => {
-    localStorage.setItem("sgs_reviews", JSON.stringify(reviews));
+    // Filter out any vagale2 review on update as well
+    const cleaned = reviews.filter(
+      (r) => r.name !== "vagale2" && !r.name?.toLowerCase().includes("vagale2") && r.text !== "its very tasty"
+    );
+    if (cleaned.length !== reviews.length) {
+      setReviews(cleaned);
+    }
+    localStorage.setItem("sgs_reviews", JSON.stringify(cleaned));
   }, [reviews]);
 
   const addReview = (review) => {
@@ -58,6 +75,10 @@ export function ReviewProvider({ children }) {
       date: new Date().toISOString().split("T")[0],
     };
     setReviews((prev) => [newReview, ...prev]);
+  };
+
+  const removeReview = (id) => {
+    setReviews((prev) => prev.filter((r) => r.id !== id));
   };
 
   const averageRating =
@@ -81,6 +102,7 @@ export function ReviewProvider({ children }) {
       value={{
         reviews,
         addReview,
+        removeReview,
         averageRating,
         ratingDistribution,
         totalReviews: reviews.length,

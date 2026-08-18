@@ -1,9 +1,16 @@
 const jwt = require("jsonwebtoken");
 
 /**
- * Express middleware that verifies a JWT token from the Authorization header.
+ * authMiddleware — Verifies a JWT token from the Authorization header.
  * Attaches the decoded user payload to req.user.
+ *
+ * Works for ALL user types:
+ *   - Customers: JWT issued after MongoDB login
+ *   - Admins: JWT issued after env-var credential verification
+ *   - Delivery partners: JWT issued after env-var credential verification
+ *
  * Returns 401 if the token is missing, invalid, or expired.
+ * Never leaks token details or stack traces.
  */
 function authMiddleware(req, res, next) {
   try {
@@ -12,7 +19,7 @@ function authMiddleware(req, res, next) {
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({
         success: false,
-        message: "Access denied. No token provided.",
+        message: "Access denied. Authentication required.",
       });
     }
 
@@ -26,18 +33,27 @@ function authMiddleware(req, res, next) {
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded; // { id, email, role, iat, exp }
+
+    // Attach necessary user fields — never the full JWT payload
+    req.user = {
+      id: decoded.id,
+      email: decoded.email,
+      role: decoded.role,
+      name: decoded.name || "",
+    };
+
     next();
   } catch (err) {
     if (err.name === "TokenExpiredError") {
       return res.status(401).json({
         success: false,
-        message: "Token has expired. Please log in again.",
+        message: "Session expired. Please log in again.",
       });
     }
+    // Do NOT expose err.message to the client — it may contain JWT internals
     return res.status(401).json({
       success: false,
-      message: "Invalid token.",
+      message: "Invalid authentication token.",
     });
   }
 }

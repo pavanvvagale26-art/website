@@ -1,4 +1,6 @@
-import React, { createContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { createContext, useState, useEffect, useCallback, useMemo, useRef, useContext } from "react";
+import { AuthContext } from "./AuthContext";
+import { startNotificationSound, stopNotificationSound } from "../utils/notificationSound";
 
 export const OrderContext = createContext();
 
@@ -17,31 +19,124 @@ export function OrderProvider({ children }) {
   const [orders, setOrders] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [serverOnline, setServerOnline] = useState(true);
+  const [activeDeliveryPartners, setActiveDeliveryPartners] = useState([]);
   const pollRef = useRef(null);
 
-  // ── Fetch all orders from server ────────────────────────────────────────────
+  // Access token from AuthContext for authenticated requests
+  const { token, user } = useContext(AuthContext);
+
+  // Helper to build auth headers
+  const authHeaders = useCallback(() => {
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    return headers;
+  }, [token]);
+
+  // ── Fetch orders — admin sees all, delivery sees assigned, customers see theirs ──
   const fetchOrders = useCallback(async () => {
+    if (!token || !user) {
+      setOrders([]);
+      return;
+    }
+
     try {
-      const res = await fetch(`${API_URL}/orders`, { cache: "no-store" });
-      if (!res.ok) throw new Error("Server error");
+      const endpoint = user.role === "admin"
+        ? `${API_URL}/orders`
+        : user.role === "delivery"
+        ? `${API_URL}/orders/my?partnerName=${encodeURIComponent(user.name || "")}`
+        : `${API_URL}/orders/my`;
+      const res = await fetch(endpoint, {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          // Auth expired or insufficient — don't spam errors
+          return;
+        }
+        throw new Error("Server error");
+      }
       const data = await res.json();
       setOrders(data);
       setServerOnline(true);
     } catch {
       setServerOnline(false);
     }
-  }, []);
+  }, [token, user]);
 
   // Load on mount
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
 
-  // Poll every 5 seconds so admin sees new orders without refresh
+  // Poll every 2 seconds via Web Worker to ensure uninterrupted polling even when tab is in background (Gmail, other websites, apps)
   useEffect(() => {
-    pollRef.current = setInterval(fetchOrders, 5000);
-    return () => clearInterval(pollRef.current);
+    let worker = null;
+    let fallbackInterval = null;
+
+    try {
+      const workerBlob = new Blob(
+        [
+          `let timer = null;
+           self.onmessage = function(e) {
+             if (e.data === 'start') {
+               if (timer) clearInterval(timer);
+               timer = setInterval(() => self.postMessage('tick'), 2000);
+             } else if (e.data === 'stop') {
+               if (timer) clearInterval(timer);
+               timer = null;
+             }
+           };`
+        ],
+        { type: "application/javascript" }
+      );
+      const workerUrl = URL.createObjectURL(workerBlob);
+      worker = new Worker(workerUrl);
+      worker.onmessage = () => {
+        fetchOrders();
+      };
+      worker.postMessage("start");
+    } catch {
+      fallbackInterval = setInterval(fetchOrders, 2000);
+    }
+
+    return () => {
+      if (worker) {
+        try {
+          worker.postMessage("stop");
+          worker.terminate();
+        } catch {
+          // ignore
+        }
+      }
+      if (fallbackInterval) {
+        clearInterval(fallbackInterval);
+      }
+    };
   }, [fetchOrders]);
+
+  // ── Fetch active delivery partners list (admin only) ───────────────────────
+  const fetchDeliveryPartners = useCallback(async () => {
+    if (!token || !user || user.role !== "admin") return;
+    try {
+      const res = await fetch(`${API_URL}/delivery-partners`, {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setActiveDeliveryPartners(data);
+    } catch {
+      // silently ignore
+    }
+  }, [token, user]);
+
+  // Poll delivery partners every 5 seconds (admin only)
+  useEffect(() => {
+    fetchDeliveryPartners();
+    const id = setInterval(fetchDeliveryPartners, 5000);
+    return () => clearInterval(id);
+  }, [fetchDeliveryPartners]);
 
   // ── Toast helpers ───────────────────────────────────────────────────────────
   const addToast = useCallback((message, type = "info") => {
@@ -53,21 +148,24 @@ export function OrderProvider({ children }) {
   }, []);
 
   // ── Add a new order (customer checkout) ────────────────────────────────────
+  // NOTE: Prices are NOT sent — backend recalculates from DB menu
   const addOrder = useCallback(async (orderData) => {
     try {
       const res = await fetch(`${API_URL}/orders`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify(orderData),
       });
-      if (!res.ok) throw new Error("Failed to save order");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to save order");
+      }
       const saved = await res.json();
-      // Optimistically prepend to local state so customer sees it immediately
       setOrders((prev) => [saved, ...prev]);
       addToast("New order placed!", "info");
       return saved;
     } catch (err) {
-      console.error("addOrder error:", err);
+      console.error("addOrder error:", err.message);
       // Fallback: store locally so the customer's session still works
       const fallback = {
         id: `ORD-${Date.now()}`,
@@ -82,21 +180,20 @@ export function OrderProvider({ children }) {
       addToast("Order placed (offline mode)", "warning");
       return fallback;
     }
-  }, [addToast]);
+  }, [addToast, authHeaders]);
 
   // ── Update order status (admin action) ─────────────────────────────────────
   const updateOrderStatus = useCallback(async (orderId, newStatus) => {
-    // Optimistic update
+    stopNotificationSound();
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
     );
     try {
       const res = await fetch(`${API_URL}/orders/${orderId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ status: newStatus }),
       });
-      // When setting out_for_delivery, server auto-assigns a partner — update local state
       if (res.ok && newStatus === "out_for_delivery") {
         const updated = await res.json();
         setOrders((prev) =>
@@ -104,7 +201,7 @@ export function OrderProvider({ children }) {
         );
       }
     } catch (err) {
-      console.error("updateOrderStatus error:", err);
+      console.error("updateOrderStatus error:", err.message);
     }
     const statusLabels = {
       accepted: "Order Accepted",
@@ -115,10 +212,11 @@ export function OrderProvider({ children }) {
     };
     const toastType = newStatus === "cancelled" ? "error" : "success";
     addToast(statusLabels[newStatus] || `Status: ${newStatus}`, toastType);
-  }, [addToast]);
+  }, [addToast, authHeaders]);
 
   // ── Accept delivery ─────────────────────────────────────────────────────────────
   const acceptDelivery = useCallback(async (orderId, partnerName) => {
+    stopNotificationSound();
     setOrders((prev) =>
       prev.map((o) =>
         o.id === orderId
@@ -129,19 +227,18 @@ export function OrderProvider({ children }) {
     try {
       await fetch(`${API_URL}/orders/${orderId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ deliveryPartner: partnerName, assignedTo: null, status: "out_for_delivery" }),
       });
     } catch (err) {
-      console.error("acceptDelivery error:", err);
+      console.error("acceptDelivery error:", err.message);
     }
     addToast("Delivery accepted!", "success");
-  }, [addToast]);
+  }, [addToast, authHeaders]);
 
   // ── Reject delivery ─────────────────────────────────────────────────────────────
   const rejectDelivery = useCallback(async (orderId, partnerName) => {
-    // Optimistic: clear assignedTo so it disappears from our panel immediately
-    // Server will auto-assign to the next available partner
+    stopNotificationSound();
     setOrders((prev) =>
       prev.map((o) =>
         o.id === orderId
@@ -157,10 +254,9 @@ export function OrderProvider({ children }) {
     try {
       const res = await fetch(`${API_URL}/orders/${orderId}/reject`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ partnerName }),
       });
-      // Update local state with server response (has new assignedTo)
       if (res.ok) {
         const updated = await res.json();
         setOrders((prev) =>
@@ -168,10 +264,10 @@ export function OrderProvider({ children }) {
         );
       }
     } catch (err) {
-      console.error("rejectDelivery error:", err);
+      console.error("rejectDelivery error:", err.message);
     }
     addToast("Delivery rejected. Order moved to next partner.", "warning");
-  }, [addToast]);
+  }, [addToast, authHeaders]);
 
   // ── Mark delivered ──────────────────────────────────────────────────────────
   const markDelivered = useCallback(async (orderId) => {
@@ -181,14 +277,14 @@ export function OrderProvider({ children }) {
     try {
       await fetch(`${API_URL}/orders/${orderId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ status: "delivered" }),
       });
     } catch (err) {
-      console.error("markDelivered error:", err);
+      console.error("markDelivered error:", err.message);
     }
     addToast("Order delivered successfully!", "success");
-  }, [addToast]);
+  }, [addToast, authHeaders]);
 
   // ── Mark COD payment collected ──────────────────────────────────────────────
   const markCodCollected = useCallback(async (orderId, method) => {
@@ -202,22 +298,104 @@ export function OrderProvider({ children }) {
     try {
       await fetch(`${API_URL}/orders/${orderId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ codPaymentReceived: true, codCollectionMethod: method }),
       });
     } catch (err) {
-      console.error("markCodCollected error:", err);
+      console.error("markCodCollected error:", err.message);
     }
     const label = method === "cash" ? "Cash received" : "UPI payment scanned";
     addToast(`${label} — ready to mark delivered!`, "success");
-  }, [addToast]);
+  }, [addToast, authHeaders]);
 
   // ── Derived data ────────────────────────────────────────────────────────────
-  const today = getLocalToday();
+  const [acknowledgedOrderIds, setAcknowledgedOrderIds] = useState([]);
+
   const todayOrders = useMemo(
-    () => orders.filter((o) => o.date === today),
-    [orders, today]
+    () => {
+      const today = getLocalToday();
+      return orders.filter(
+        (o) =>
+          o.date === today ||
+          o.status === "pending" ||
+          o.status === "out_for_delivery" ||
+          o.status === "preparing" ||
+          o.status === "accepted"
+      );
+    },
+    [orders]
   );
+
+  // Admin pending orders awaiting response
+  const adminPendingOrders = useMemo(() => {
+    if (!user || user.role !== "admin") return [];
+    return (todayOrders || []).filter(
+      (o) => o.status === "pending" && !acknowledgedOrderIds.includes(o.id)
+    );
+  }, [todayOrders, user, acknowledgedOrderIds]);
+
+  // Delivery available/assigned orders awaiting response
+  const deliveryPendingOrders = useMemo(() => {
+    if (!user || user.role !== "delivery") return [];
+    const myName = (user.name || "").trim().toLowerCase();
+    return (todayOrders || []).filter((o) => {
+      // Must be out for delivery
+      if (o.status !== "out_for_delivery") return false;
+      // If already accepted by a partner, stop ringing
+      if (o.deliveryPartner) return false;
+
+      // Check if rejected by this user
+      const rejectedList = (o.rejectedBy || []).map((n) => (n || "").trim().toLowerCase());
+      if (myName && rejectedList.includes(myName)) return false;
+
+      // Check if silenced by user in current session
+      if (acknowledgedOrderIds.includes(o.id)) return false;
+
+      return true;
+    });
+  }, [todayOrders, user, acknowledgedOrderIds]);
+
+  // ── Global Sound Ringing Controller across entire app / all pages ──────────
+  useEffect(() => {
+    // If logged out or no token, NEVER ring
+    if (!user || !token) {
+      stopNotificationSound();
+      return;
+    }
+
+    if (user.role === "admin") {
+      if (adminPendingOrders.length > 0) {
+        startNotificationSound(
+          "admin_pending",
+          "🔔 New Order Received!",
+          `You have ${adminPendingOrders.length} new customer order(s) awaiting your response.`
+        );
+      } else {
+        stopNotificationSound();
+      }
+    } else if (user.role === "delivery") {
+      if (deliveryPendingOrders.length > 0) {
+        startNotificationSound(
+          "delivery_pending",
+          "🛵 New Delivery Order Assigned!",
+          `You have ${deliveryPendingOrders.length} delivery order(s) out for delivery. Click to accept or reject.`
+        );
+      } else {
+        stopNotificationSound();
+      }
+    } else {
+      stopNotificationSound();
+    }
+  }, [user, token, adminPendingOrders.length, deliveryPendingOrders.length]);
+
+  const silenceNotification = useCallback((orderIds) => {
+    if (Array.isArray(orderIds)) {
+      setAcknowledgedOrderIds((prev) => [...prev, ...orderIds]);
+    } else if (orderIds) {
+      setAcknowledgedOrderIds((prev) => [...prev, orderIds]);
+    }
+    stopNotificationSound();
+  }, []);
 
   const analytics = useMemo(
     () => ({
@@ -231,7 +409,9 @@ export function OrderProvider({ children }) {
     [todayOrders]
   );
 
-  // ── Get orders for a specific customer by phone number ──────────────────────
+  // ── Get orders for a specific customer (by phone, for MyOrders page) ───────
+  // NOTE: Since customers now only receive their own orders from the API,
+  // this client-side filter is an extra UX helper only — not a security boundary.
   const getCustomerOrders = useCallback(
     (phone) => {
       if (!phone) return [];
@@ -248,6 +428,11 @@ export function OrderProvider({ children }) {
         analytics,
         toasts,
         serverOnline,
+        activeDeliveryPartners,
+        acknowledgedOrderIds,
+        adminPendingOrders,
+        deliveryPendingOrders,
+        silenceNotification,
         addToast,
         updateOrderStatus,
         acceptDelivery,

@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState, useMemo } from "react";
 import { AuthContext } from "../context/AuthContext";
 import { OrderContext } from "../context/OrderContext";
 import { useNavigate } from "react-router-dom";
@@ -6,9 +6,11 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   FaSignOutAlt, FaCheck, FaTimes, FaMapMarkerAlt,
   FaMotorcycle, FaCheckCircle, FaBox, FaTruck,
-  FaExternalLinkAlt, FaDirections, FaPhone,
-  FaSatelliteDish, FaMoneyBillWave, FaQrcode, FaMobileAlt
+  FaExternalLinkAlt, FaDirections, FaPhone, FaCommentAlt,
+  FaSatelliteDish, FaMoneyBillWave, FaQrcode, FaMobileAlt,
+  FaUser, FaBell, FaVolumeMute
 } from "react-icons/fa";
+import { startNotificationSound, stopNotificationSound, primeAudio } from "../utils/notificationSound";
 import "../App.css";
 
 // ——— UPI CONFIG (same as customer checkout) ———
@@ -43,72 +45,90 @@ const openGoogleMapsRoute = (order) => {
 
 export default function DeliveryPanel() {
   const { user, logout, updateDeliveryLocation } = useContext(AuthContext);
-  const { todayOrders, acceptDelivery, rejectDelivery, markDelivered, markCodCollected } = useContext(OrderContext);
+  const {
+    todayOrders,
+    acceptDelivery,
+    rejectDelivery,
+    markDelivered,
+    markCodCollected,
+    refreshOrders,
+    deliveryPendingOrders,
+    silenceNotification,
+  } = useContext(OrderContext);
   const navigate = useNavigate();
-  const watchIdRef = useRef(null);
+
   const [locationActive, setLocationActive] = useState(false);
   const [lastLocation, setLastLocation] = useState(null);
-  // Track which COD order's QR is currently expanded
-  const [showQrFor, setShowQrFor] = useState(null);
+  const [showQrFor, setShowQrFor] = useState(null); // orderId for which QR is open
+  const [refreshing, setRefreshing] = useState(false);
+  const watchIdRef = useRef(null);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await refreshOrders();
+    setTimeout(() => setRefreshing(false), 600);
+  };
 
   useEffect(() => {
+    primeAudio();
     if (!user || user.role !== "delivery") {
       navigate("/");
     }
   }, [user, navigate]);
 
-  // Start continuous location sharing when panel mounts
+  // Geolocation tracking
   useEffect(() => {
     if (!user || user.role !== "delivery") return;
 
-    if (navigator.geolocation) {
-      // Start watching position
+    if ("geolocation" in navigator) {
       watchIdRef.current = navigator.geolocation.watchPosition(
-        (position) => {
-          const lat = position.coords.latitude;
-          const lng = position.coords.longitude;
-          updateDeliveryLocation(lat, lng);
-          setLastLocation({ lat, lng });
+        (pos) => {
           setLocationActive(true);
+          setLastLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+          updateDeliveryLocation(pos.coords.latitude, pos.coords.longitude);
         },
-        (err) => {
-          console.error("Location tracking error:", err);
+        () => {
           setLocationActive(false);
         },
-        {
-          enableHighAccuracy: true,
-          timeout: 15000,
-          maximumAge: 5000,
-        }
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
       );
-
-      // Also update every 10 seconds as a fallback
-      const intervalId = setInterval(() => {
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            const lat = position.coords.latitude;
-            const lng = position.coords.longitude;
-            updateDeliveryLocation(lat, lng);
-            setLastLocation({ lat, lng });
-            setLocationActive(true);
-          },
-          () => { },
-          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-        );
-      }, 10000);
-
-      return () => {
-        if (watchIdRef.current !== null) {
-          navigator.geolocation.clearWatch(watchIdRef.current);
-        }
-        clearInterval(intervalId);
-      };
     }
+
+    return () => {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+    };
   }, [user, updateDeliveryLocation]);
+
+  // Orders specifically assigned to THIS partner, OR unassigned out_for_delivery orders (safety net)
+  const availableOrders = useMemo(() => {
+    const myName = (user?.name || "").trim().toLowerCase();
+    return (todayOrders || []).filter((o) => {
+      if (o.status !== "out_for_delivery") return false;
+      if (o.deliveryPartner) return false;
+
+      const rejectedList = (o.rejectedBy || []).map((n) => (n || "").trim().toLowerCase());
+      if (myName && rejectedList.includes(myName)) return false;
+
+      if (o.assignedTo) {
+        const assignedName = o.assignedTo.trim().toLowerCase();
+        if (myName && assignedName !== myName) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [todayOrders, user?.name]);
+
+  // Unhandled available orders awaiting response from global state
+  const unhandledAvailableOrders = deliveryPendingOrders || [];
 
   if (!user || user.role !== "delivery") return null;
 
   const handleLogout = () => {
+    stopNotificationSound();
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
     }
@@ -116,24 +136,43 @@ export default function DeliveryPanel() {
     navigate("/");
   };
 
-  // Orders specifically assigned to THIS partner by the cyclic system
-  const availableOrders = todayOrders.filter(
-    (o) =>
-      o.status === "out_for_delivery" &&
-      !o.deliveryPartner &&
-      o.assignedTo === user.name
-  );
-
-  // Orders assigned to this delivery partner
-  const myOrders = todayOrders.filter(
-    (o) => o.deliveryPartner === user.name
-  );
+  // Orders accepted/being delivered by this delivery partner
+  const myOrders = (todayOrders || []).filter((o) => {
+    if (!o.deliveryPartner) return false;
+    const myName = (user?.name || "").trim().toLowerCase();
+    return o.deliveryPartner.trim().toLowerCase() === myName;
+  });
 
   const activeDeliveries = myOrders.filter((o) => o.status === "out_for_delivery");
   const completedDeliveries = myOrders.filter((o) => o.status === "delivered");
 
   return (
     <div className="delivery-panel">
+      {/* ── LIVE RINGING ALERT BANNER FOR NEW DELIVERY ASSIGNMENT ── */}
+      {unhandledAvailableOrders.length > 0 && (
+        <div className="delivery-order-alert-banner">
+          <div className="alert-banner-left">
+            <span className="alert-bell-pulse"><FaBell /></span>
+            <div className="alert-banner-text">
+              <strong>New Delivery Assigned! ({unhandledAvailableOrders.length})</strong>
+              <p>Audio notification ringing. Respond below to accept or reject.</p>
+            </div>
+          </div>
+          <div className="alert-banner-actions">
+            <button
+              type="button"
+              className="alert-action-btn alert-mute-btn"
+              onClick={() => {
+                silenceNotification(unhandledAvailableOrders.map((o) => o.id));
+              }}
+              title="Silence Sound"
+            >
+              <FaVolumeMute /> Stop Ringing
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Header */}
       <header className="delivery-header">
         <div className="delivery-header-left">
@@ -149,6 +188,15 @@ export default function DeliveryPanel() {
             <FaSatelliteDish className={locationActive ? "pulse-icon" : ""} />
             <span>{locationActive ? "Live" : "Offline"}</span>
           </div>
+          <button
+            className="d-refresh-btn"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            title="Refresh orders"
+          >
+            <FaSatelliteDish className={refreshing ? "spin-icon" : ""} />
+            {refreshing ? "Refreshing..." : "Refresh"}
+          </button>
           <button className="delivery-logout-btn" onClick={handleLogout}>
             <FaSignOutAlt /> Sign Out
           </button>
@@ -264,9 +312,34 @@ export default function DeliveryPanel() {
                     </span>
                     <FaExternalLinkAlt className="d-location-link-icon" />
                   </div>
-                  <div className="d-order-customer">
-                    <span>Customer: <strong>{order.customer}</strong></span>
+                  <div className="d-customer-card-row">
+                    <div className="d-customer-left">
+                      <div className="d-customer-avatar-wrap">
+                        <div className="d-customer-avatar">
+                          <FaUser />
+                        </div>
+                      </div>
+                      <div className="d-customer-info">
+                        <h4 className="d-customer-name">
+                          {(order.customer || "Customer").toUpperCase()}
+                        </h4>
+                        <span className="d-customer-sub">Customer</span>
+                      </div>
+                    </div>
+                    <a
+                      href={`tel:${order.phone || "7892271507"}`}
+                      className="d-customer-call-circle"
+                      title={`Call ${order.customer || "Customer"}`}
+                    >
+                      <FaPhone />
+                    </a>
                   </div>
+                  {order.deliveryInstructions && (
+                    <div className="d-order-instructions">
+                      <FaCommentAlt className="d-inst-icon" />
+                      <span><strong>Instructions:</strong> {order.deliveryInstructions}</span>
+                    </div>
+                  )}
                   <div className="d-order-actions">
                     <button
                       className="d-accept-btn"
@@ -350,9 +423,34 @@ export default function DeliveryPanel() {
                     </span>
                     <FaExternalLinkAlt className="d-location-link-icon" />
                   </div>
-                  <div className="d-order-customer">
-                    <span>Customer: <strong>{order.customer}</strong></span>
+                  <div className="d-customer-card-row">
+                    <div className="d-customer-left">
+                      <div className="d-customer-avatar-wrap">
+                        <div className="d-customer-avatar">
+                          <FaUser />
+                        </div>
+                      </div>
+                      <div className="d-customer-info">
+                        <h4 className="d-customer-name">
+                          {(order.customer || "Customer").toUpperCase()}
+                        </h4>
+                        <span className="d-customer-sub">Customer</span>
+                      </div>
+                    </div>
+                    <a
+                      href={`tel:${order.phone || "7892271507"}`}
+                      className="d-customer-call-circle"
+                      title={`Call ${order.customer || "Customer"}`}
+                    >
+                      <FaPhone />
+                    </a>
                   </div>
+                  {order.deliveryInstructions && (
+                    <div className="d-order-instructions">
+                      <FaCommentAlt className="d-inst-icon" />
+                      <span><strong>Instructions:</strong> {order.deliveryInstructions}</span>
+                    </div>
+                  )}
                   {/* Navigate to Customer button */}
                   <button
                     className="d-navigate-btn"
@@ -527,6 +625,12 @@ export default function DeliveryPanel() {
                     </span>
                     <FaExternalLinkAlt className="d-location-link-icon" />
                   </div>
+                  {order.deliveryInstructions && (
+                    <div className="d-order-instructions">
+                      <FaCommentAlt className="d-inst-icon" />
+                      <span><strong>Instructions:</strong> {order.deliveryInstructions}</span>
+                    </div>
+                  )}
                   <div className="completed-badge">
                     <FaCheckCircle /> Delivered
                   </div>

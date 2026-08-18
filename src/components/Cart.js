@@ -1,8 +1,8 @@
 import React, { useContext, useState, useEffect, useCallback, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { CartContext } from "../context/CartContext";
 import { OrderContext } from "../context/OrderContext";
 import { AuthContext } from "../context/AuthContext";
-import { QRCodeSVG } from "qrcode.react";
 import {
   FaShoppingBag,
   FaCheckCircle,
@@ -11,8 +11,6 @@ import {
   FaMinus,
   FaShoppingBasket,
   FaTimes,
-  FaMobileAlt,
-  FaQrcode,
   FaShieldAlt,
   FaArrowLeft,
   FaMoneyBillWave,
@@ -25,41 +23,18 @@ import {
   FaCrosshairs,
   FaCreditCard,
   FaHome,
+  FaClipboardList,
 } from "react-icons/fa";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
 import "../App.css";
-
-// Fix Leaflet default marker icons
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png",
-  iconUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png",
-  shadowUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
-});
 
 // Bangalore center coordinates (default map location)
 const RESTAURANT_COORDS = { lat: 12.9716, lng: 77.5946 };
 
-// ——— UPI CONFIG ———
-const UPI_ID = "8431656808@axl";
-const MERCHANT_NAME = "SGS Restaurant";
-
-function buildUpiUrl(amount, orderId) {
-  const params = new URLSearchParams({
-    pa: UPI_ID,
-    pn: MERCHANT_NAME,
-    am: amount.toFixed(2),
-    cu: "INR",
-    tn: `Order ${orderId}`,
-  });
-  return `upi://pay?${params.toString()}`;
-}
-
 export default function Cart() {
+  const navigate = useNavigate();
   const { cart, removeFromCart, updateQty, clearCart } = useContext(CartContext);
   const { addOrder } = useContext(OrderContext);
-  const { user, setShowCustomerAuthModal } = useContext(AuthContext);
+  const { user, token, setShowCustomerAuthModal } = useContext(AuthContext);
 
   // Payment modal state
   const [showPayment, setShowPayment] = useState(false);
@@ -81,10 +56,19 @@ export default function Cart() {
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [locationConfirmed, setLocationConfirmed] = useState(false);
   const [detailsErrors, setDetailsErrors] = useState({});
+  const [deliveryInstructions, setDeliveryInstructions] = useState("");
+  const [showPinDragHint, setShowPinDragHint] = useState(true);
+
+  // Customer place ID (Google Places) — captured when address is selected from search
+  const [custPlaceId, setCustPlaceId] = useState("");
 
   // Address search & map state
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [gmapsLoaded, setGmapsLoaded] = useState(false);
+  const searchDebounceRef = useRef(null);
+  const placesCache = useRef({});
 
   // Map refs
   const reverseGeocodeCache = useRef({});
@@ -112,6 +96,37 @@ export default function Cart() {
     return () => {
       // Leave script in DOM to avoid re-loading on re-render
     };
+  }, []);
+
+  // Load Google Maps JavaScript API + Places (New) library once
+  // Handles React StrictMode double-invocation: if script tag exists but hasn't
+  // fired onload yet, we attach a listener to it instead of creating a duplicate.
+  useEffect(() => {
+    const GMAPS_ID = "google-maps-script";
+
+    // Already fully loaded
+    if (window.google?.maps) {
+      setGmapsLoaded(true);
+      return;
+    }
+
+    // Script tag exists but is still loading — hook onto its onload
+    const existing = document.getElementById(GMAPS_ID);
+    if (existing) {
+      const handleLoad = () => setGmapsLoaded(true);
+      existing.addEventListener("load", handleLoad);
+      return () => existing.removeEventListener("load", handleLoad);
+    }
+
+    // First mount: create the script tag
+    const script = document.createElement("script");
+    script.id = GMAPS_ID;
+    // Load Google Maps + Places (New) API once
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${process.env.REACT_APP_GOOGLE_MAPS_KEY}&libraries=places&loading=async`;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => setGmapsLoaded(true);
+    document.head.appendChild(script);
   }, []);
 
   const total = cart.reduce((sum, item) => sum + (item.price || 0) * item.qty, 0);
@@ -142,19 +157,18 @@ export default function Cart() {
     return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
-  // Reverse-geocode coordinates to readable address (with cache)
+  // Reverse-geocode coordinates to a readable address.
+  // Uses free Nominatim (OpenStreetMap) so no Google billing is required.
   const reverseGeocode = useCallback(async (lat, lng) => {
     const key = `${lat.toFixed(5)},${lng.toFixed(5)}`;
-    if (reverseGeocodeCache.current[key]) {
-      return reverseGeocodeCache.current[key];
-    }
+    if (reverseGeocodeCache.current[key]) return reverseGeocodeCache.current[key];
     try {
       const res = await fetch(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1`
       );
       if (!res.ok) throw new Error("Reverse geocode failed");
       const data = await res.json();
-      if (data && data.display_name) {
+      if (data?.display_name) {
         const addr = data.address || {};
         const house = addr.house_number || addr.building || "";
         const road = addr.road || addr.street || addr.pedestrian || "";
@@ -162,48 +176,100 @@ export default function Cart() {
         const city = addr.city || addr.state_district || addr.county || "";
         const state = addr.state || "";
         const pincode = addr.postcode || "";
-
         const parts = [house, road, area, city, state, pincode].filter(Boolean);
-        const formatted = parts.length > 0 ? parts.join(", ") : data.display_name;
-
-        const result = { displayName: formatted, fullDetails: data };
+        const displayName = parts.length > 0 ? parts.join(", ") : data.display_name;
+        const areaName = area && city ? `${area}, ${city}` : area || city || displayName.split(",")[0];
+        const result = { displayName, areaName };
         reverseGeocodeCache.current[key] = result;
         return result;
       }
     } catch (err) {
       console.error("Reverse geocoding error:", err);
     }
-    return { displayName: `${lat.toFixed(5)}, ${lng.toFixed(5)}` };
+    return { displayName: `${lat.toFixed(5)}, ${lng.toFixed(5)}`, areaName: "" };
   }, []);
 
-  // Debounced Nominatim Address Search (min 3 chars, cache, duplicate prevention)
-  // NOTE: handleSearchInputChange is kept here for potential future re-attachment
-  // but the search input UI is currently managed via searchQuery state directly.
+  // ── ADDRESS SEARCH: Google Places Autocomplete (New) ──────────────────────
+  // Uses AutocompleteSuggestion.fetchAutocompleteSuggestions (non-deprecated).
+  // The existing styled input + custom dropdown UI is preserved completely.
+  const handleSearchInput = (value) => {
+    setSearchQuery(value);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (!value || value.trim().length < 3) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+    setIsSearching(true);
+    searchDebounceRef.current = setTimeout(async () => {
+      const q = value.trim();
+      // In-memory cache to avoid duplicate API calls for same query
+      if (placesCache.current[q]) {
+        setSearchResults(placesCache.current[q]);
+        setIsSearching(false);
+        return;
+      }
+      try {
+        // Requires Places API (New) enabled in Google Cloud Console
+        const { AutocompleteSuggestion } = window.google.maps.places;
+        const request = {
+          input: q,
+          language: "en",
+          region: "in",
+          // Bias results towards the restaurant / current map location
+          locationBias: {
+            center: custCoords
+              ? new window.google.maps.LatLng(custCoords.lat, custCoords.lng)
+              : new window.google.maps.LatLng(RESTAURANT_COORDS.lat, RESTAURANT_COORDS.lng),
+            radius: 50000,
+          },
+        };
+        const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+        placesCache.current[q] = suggestions || [];
+        setSearchResults(suggestions || []);
+      } catch (err) {
+        console.error("Places Autocomplete (New) error:", err);
+        setSearchResults([]);
+      }
+      setIsSearching(false);
+    }, 400);
+  };
 
-  // Select a search result
-  const handleSelectSearchResult = async (result) => {
-    const lat = parseFloat(result.lat);
-    const lng = parseFloat(result.lon);
-    const coordsObj = { lat, lng };
-    setCustCoords(coordsObj);
-    setCustLocation(result.display_name);
+  // When a suggestion is selected: fetch full place details (address, coords, place ID)
+  const handleSelectSearchResult = async (suggestion) => {
+    try {
+      const place = suggestion.placePrediction.toPlace();
+      // Fetch formatted address, geometry, and place ID in one call
+      await place.fetchFields({ fields: ["formattedAddress", "location", "id"] });
 
-    const addr = result.address || {};
-    const area = addr.suburb || addr.neighbourhood || addr.village || addr.town || addr.city_district || addr.city || '';
-    const city = addr.city || addr.state_district || addr.state || '';
-    setCustAreaName(area && city ? `${area}, ${city}` : area || city || result.display_name.split(',').slice(0, 2).join(','));
+      const lat = place.location.lat();
+      const lng = place.location.lng();
 
+      setCustCoords({ lat, lng });
+      setCustLocation(place.formattedAddress || suggestion.placePrediction.text.toString());
+      setCustPlaceId(place.id || "");
+
+      // Derive a short area name from the formatted address
+      const parts = (place.formattedAddress || "").split(",");
+      setCustAreaName(parts.slice(0, 2).join(",").trim());
+    } catch (err) {
+      // Graceful fallback: use plain text from prediction
+      console.error("Place detail fetch error:", err);
+      const pred = suggestion.placePrediction;
+      setCustLocation(pred.text.toString());
+      setCustAreaName(pred.text.toString().split(",")[0].trim());
+      setCustPlaceId("");
+    }
     setSearchResults([]);
     setSearchQuery("");
     setLocationConfirmed(false);
     setDetailsErrors((prev) => ({ ...prev, location: undefined }));
   };
 
-  // Initialize and update Leaflet Map
+  // Initialize Google Map when payment modal opens on the details step
   useEffect(() => {
-    if (paymentStep !== "details" || !showPayment) {
+    if (paymentStep !== "details" || !showPayment || !gmapsLoaded) {
       if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
         markerRef.current = null;
       }
@@ -211,96 +277,73 @@ export default function Cart() {
     }
 
     let mapTimer = null;
-    let resizeTimer = null;
 
     mapTimer = setTimeout(() => {
-      if (!mapContainerRef.current) return;
-
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-        markerRef.current = null;
-      }
+      if (!mapContainerRef.current || !window.google?.maps) return;
 
       const initialLat = custCoords?.lat || RESTAURANT_COORDS.lat;
       const initialLng = custCoords?.lng || RESTAURANT_COORDS.lng;
 
-      const map = L.map(mapContainerRef.current, {
-        center: [initialLat, initialLng],
+      const map = new window.google.maps.Map(mapContainerRef.current, {
+        center: { lat: initialLat, lng: initialLng },
         zoom: custCoords ? 16 : 14,
         zoomControl: true,
+        streetViewControl: false,
+        fullscreenControl: false,
+        mapTypeControl: false,
       });
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        maxZoom: 19,
-      }).addTo(map);
-
-      const marker = L.marker([initialLat, initialLng], {
+      const marker = new window.google.maps.Marker({
+        position: { lat: initialLat, lng: initialLng },
+        map,
         draggable: true,
-        autoPan: true,
-      }).addTo(map);
+        animation: window.google.maps.Animation.DROP,
+        title: "Drag to set delivery location",
+      });
 
       markerRef.current = marker;
       mapInstanceRef.current = map;
 
-      // Ensure Leaflet map recalculates container dimensions properly
-      map.invalidateSize();
-      resizeTimer = setTimeout(() => {
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.invalidateSize();
-        }
-      }, 300);
-
-      // Dragend listener (reverse-geocodes ONLY on dragend)
-      marker.on("dragend", async () => {
-        const pos = marker.getLatLng();
-        const coordsObj = { lat: pos.lat, lng: pos.lng };
-        setCustCoords(coordsObj);
+      // Dragend — reverse-geocode to get address
+      marker.addListener("dragend", async () => {
+        const pos = marker.getPosition();
+        const lat = pos.lat();
+        const lng = pos.lng();
+        setCustCoords({ lat, lng });
         setLocationConfirmed(false);
-
-        const geoResult = await reverseGeocode(pos.lat, pos.lng);
+        const geoResult = await reverseGeocode(lat, lng);
         setCustLocation(geoResult.displayName);
-
-        const addr = geoResult.fullDetails?.address || {};
-        const area = addr.suburb || addr.neighbourhood || addr.village || addr.town || addr.city_district || addr.city || '';
-        const city = addr.city || addr.state_district || addr.state || '';
-        setCustAreaName(area && city ? `${area}, ${city}` : area || city || geoResult.displayName.split(',').slice(0, 2).join(','));
+        setCustAreaName(geoResult.areaName || geoResult.displayName.split(",")[0]);
         setDetailsErrors((prev) => ({ ...prev, location: undefined }));
       });
 
-      // Map click listener to reposition marker
-      map.on("click", async (e) => {
-        const { lat, lng } = e.latlng;
-        marker.setLatLng([lat, lng]);
-        const coordsObj = { lat, lng };
-        setCustCoords(coordsObj);
+      // Map click — move marker and reverse-geocode
+      map.addListener("click", async (e) => {
+        const lat = e.latLng.lat();
+        const lng = e.latLng.lng();
+        marker.setPosition(e.latLng);
+        setCustCoords({ lat, lng });
         setLocationConfirmed(false);
-
         const geoResult = await reverseGeocode(lat, lng);
         setCustLocation(geoResult.displayName);
-
-        const addr = geoResult.fullDetails?.address || {};
-        const area = addr.suburb || addr.neighbourhood || addr.village || addr.town || addr.city_district || addr.city || '';
-        const city = addr.city || addr.state_district || addr.state || '';
-        setCustAreaName(area && city ? `${area}, ${city}` : area || city || geoResult.displayName.split(',').slice(0, 2).join(','));
+        setCustAreaName(geoResult.areaName || geoResult.displayName.split(",")[0]);
         setDetailsErrors((prev) => ({ ...prev, location: undefined }));
       });
     }, 150);
 
     return () => {
       if (mapTimer) clearTimeout(mapTimer);
-      if (resizeTimer) clearTimeout(resizeTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paymentStep, showPayment, reverseGeocode]);
+  }, [paymentStep, showPayment, gmapsLoaded, reverseGeocode]);
 
-  // Synchronize Leaflet map view & marker when custCoords update externally
+  // Sync Google Map view & marker when custCoords change externally (e.g. GPS detect)
   useEffect(() => {
     if (mapInstanceRef.current && markerRef.current && custCoords?.lat && custCoords?.lng) {
-      const { lat, lng } = custCoords;
-      markerRef.current.setLatLng([lat, lng]);
-      mapInstanceRef.current.setView([lat, lng], 16);
+      const latLng = new window.google.maps.LatLng(custCoords.lat, custCoords.lng);
+      markerRef.current.setPosition(latLng);
+      mapInstanceRef.current.panTo(latLng);
+      mapInstanceRef.current.setZoom(16);
     }
   }, [custCoords]);
 
@@ -320,11 +363,7 @@ export default function Cart() {
 
         const geoResult = await reverseGeocode(latitude, longitude);
         setCustLocation(geoResult.displayName);
-
-        const addr = geoResult.fullDetails?.address || {};
-        const area = addr.suburb || addr.neighbourhood || addr.village || addr.town || addr.city_district || addr.city || '';
-        const city = addr.city || addr.state_district || addr.state || '';
-        setCustAreaName(area && city ? `${area}, ${city}` : area || city || geoResult.displayName.split(',').slice(0, 2).join(','));
+        setCustAreaName(geoResult.areaName || geoResult.displayName.split(',')[0]);
 
         setDetectingLocation(false);
         setDetailsErrors((prev) => ({ ...prev, location: undefined }));
@@ -366,6 +405,7 @@ export default function Cart() {
     setCustCoords(null);
     setCustLocation("");
     setCustAreaName("");
+    setCustPlaceId("");
     setLocationConfirmed(false);
   };
 
@@ -415,28 +455,29 @@ export default function Cart() {
     setShowPayment(true);
   };
 
-  const handlePayWithApp = () => {
-    const upiUrl = buildUpiUrl(total, orderId);
-    window.location.href = upiUrl;
-    // After redirect attempt, show QR as fallback after a short delay
-    setTimeout(() => setPaymentStep("qr"), 1500);
-  };
-
   // ── Razorpay Standard Checkout ──────────────────────────────────────────────
   const handlePayWithRazorpay = async () => {
     setRazorpayError("");
     setRazorpayLoading(true);
 
+    if (!token) {
+      setRazorpayLoading(false);
+      setShowCustomerAuthModal(true);
+      return;
+    }
+
     try {
       const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
-      const amountPaise = Math.round(total * 100); // convert ₹ to paise
 
-      // Step 1: Create order on backend
+      // Step 1: Create order on backend — send items for server-side price recalculation from DB
       const orderRes = await fetch(`${API_URL}/create-order`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
-          amount: amountPaise,
+          items: cart.map((i) => ({ name: i.name, qty: i.qty })),
           currency: "INR",
           receipt: orderId,
         }),
@@ -474,11 +515,14 @@ export default function Cart() {
           },
         },
         handler: async (response) => {
-          // Step 3: Verify signature on backend
+          // Step 3: Verify signature on backend — requires Bearer token
           try {
             const verifyRes = await fetch(`${API_URL}/verify-payment`, {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
               body: JSON.stringify({
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
@@ -520,34 +564,32 @@ export default function Cart() {
     }
   };
 
-  const handleConfirmPayment = async (method = "upi", transactionId = null) => {
+  const handleConfirmPayment = async (method = "upi", paymentReferenceNumber = null) => {
     setPaymentMethod(method);
     setPaymentStep("confirming");
     // Brief delay for non-Razorpay methods to show confirming state
     await new Promise((r) => setTimeout(r, method === "cod" ? 1200 : method === "razorpay" ? 500 : 1800));
 
     // Place ONE combined order with all cart items bundled together
-    const totalQty = cart.reduce((sum, i) => sum + i.qty, 0);
+    // NOTE: We do NOT send prices — the backend recalculates from the DB menu
+    // to prevent price tampering attacks.
     addOrder({
       items: cart.map((i) => ({
         name: i.name,
-        price: i.price,
         qty: i.qty,
-        total: i.price * i.qty,
-        img: i.img,
+        img: i.img,  // img is display-only, not used for pricing
       })),
       item: cart.length > 1 ? `${cart.length} items` : cart[0].name,
-      price: total,
-      qty: totalQty,
-      total: total,
       img: cart[0].img,
       customer: custName.trim() || "Guest User",
       phone: custPhone.trim(),
       email: custEmail.trim(),
       location: custDoorNo.trim() ? `${custDoorNo.trim()}, ${custLocation.trim()}` : (custLocation.trim() || "Not provided"),
+      deliveryInstructions: deliveryInstructions.trim(),
       coords: custCoords || null,
+      placeId: custPlaceId || null,
       paymentMethod: method,
-      ...(transactionId ? { transactionId } : {}),
+      ...(paymentReferenceNumber ? { paymentReferenceNumber } : {}),
       ...(method === "razorpay" ? { paymentReceived: true } : {}),
     });
 
@@ -573,11 +615,11 @@ export default function Cart() {
       setCustLocation("");
       setCustCoords(null);
       setCustAreaName("");
+      setCustPlaceId("");
       setLocationConfirmed(false);
+      setDeliveryInstructions("");
     }, 3000);
   };
-
-  const upiUrl = buildUpiUrl(total, orderId);
 
   return (
     <div className="cart-page-wrapper fade-in">
@@ -660,151 +702,214 @@ export default function Cart() {
 
             {/* ────── STEP: CUSTOMER DETAILS ────── */}
             {paymentStep === "details" && (
-              <div className="cust-details-step">
-                <div className="upi-modal-header">
-                  <div className="upi-amount-badge">₹{total.toFixed(2)}</div>
-                  <h2>Delivery Details</h2>
-                  <p className="upi-order-id">{orderId}</p>
+              <div className="dd-page">
+                {/* Page Header */}
+                <div className="dd-page-header">
+                  <div className="dd-header-title">
+                    <FaMapMarkerAlt className="dd-header-icon" />
+                    <div>
+                      <h2>Delivery Details</h2>
+                      <p>Enter your address and contact details</p>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="cust-details-form">
-                  <div className={`cust-field ${detailsErrors.name ? 'cust-field-error' : ''}`}>
-                    <label><FaUser /> Full Name</label>
+                {/* ── SECTION 1: DELIVERY ADDRESS ── */}
+                <div className="dd-section">
+                  <div className="dd-section-header">
+                    <span className="dd-section-icon"><FaMapMarkerAlt /></span>
+                    <span className="dd-section-title">Delivery Address</span>
+                    <button
+                      type="button"
+                      className="dd-use-location-btn"
+                      onClick={handleDetectLocation}
+                      disabled={detectingLocation}
+                    >
+                      <FaCrosshairs className={detectingLocation ? 'spin-icon' : ''} />
+                      {detectingLocation ? 'Detecting...' : 'Use My Location'}
+                    </button>
+                  </div>
+
+                  {/* Search Bar — Google Places Autocomplete (New) */}
+                  <div className="dd-search-bar-wrap">
+                    <FaMapMarkerAlt className="dd-search-icon" />
                     <input
                       type="text"
-                      placeholder="Enter your full name"
-                      value={custName}
-                      onChange={(e) => { setCustName(e.target.value); setDetailsErrors(p => ({ ...p, name: undefined })); }}
+                      className="dd-search-input"
+                      placeholder="Search for area, street, landmark..."
+                      value={searchQuery}
+                      onChange={(e) => handleSearchInput(e.target.value)}
+                      autoComplete="off"
                     />
-                    {detailsErrors.name && <span className="cust-error">{detailsErrors.name}</span>}
+                    {isSearching && <FaSpinner className="dd-search-spinner spin-icon" />}
                   </div>
 
-                  <div className={`cust-field ${detailsErrors.phone ? 'cust-field-error' : ''}`}>
-                    <label><FaPhone /> Phone Number</label>
-                    <input
-                      type="tel"
-                      placeholder="10-digit mobile number"
-                      value={custPhone}
-                      maxLength={10}
-                      onChange={(e) => { setCustPhone(e.target.value.replace(/\D/g, '')); setDetailsErrors(p => ({ ...p, phone: undefined })); }}
-                    />
-                    {detailsErrors.phone && <span className="cust-error">{detailsErrors.phone}</span>}
-                  </div>
-
-                  <div className={`cust-field ${detailsErrors.email ? 'cust-field-error' : ''}`}>
-                    <label><FaEnvelope /> Email Address</label>
-                    <input
-                      type="email"
-                      placeholder="your@email.com"
-                      value={custEmail}
-                      onChange={(e) => { setCustEmail(e.target.value); setDetailsErrors(p => ({ ...p, email: undefined })); }}
-                    />
-                    {detailsErrors.email && <span className="cust-error">{detailsErrors.email}</span>}
-                  </div>
-
-                  <div className={`cust-field ${detailsErrors.doorNo ? 'cust-field-error' : ''}`}>
-                    <label><FaHome /> Door No., Floor & Building Details</label>
-                    <input
-                      type="text"
-                      placeholder="Please enter door No. , Floor....."
-                      value={custDoorNo}
-                      onChange={(e) => { setCustDoorNo(e.target.value); setDetailsErrors(p => ({ ...p, doorNo: undefined })); }}
-                    />
-                    {detailsErrors.doorNo && <span className="cust-error">{detailsErrors.doorNo}</span>}
-                  </div>
-
-                  {/* ── INTERACTIVE LOCATION PICKER ── */}
-                  <div className={`cust-field ${detailsErrors.location ? 'cust-field-error' : ''}`}>
-                    <label><FaMapMarkerAlt /> Delivery Location</label>
-
-                    <div className="loc-picker-wrapper">
-                      {/* 1. Address Search Bar */}
-
-                      {/* Search suggestions dropdown */}
-                      {searchResults.length > 0 && (
-                        <div className="loc-search-results">
-                          {searchResults.map((res, idx) => (
-                            <div
-                              key={idx}
-                              className="loc-search-item"
-                              onClick={() => handleSelectSearchResult(res)}
-                            >
-                              <FaMapMarkerAlt className="loc-item-icon" />
-                              <span className="loc-item-text">{res.display_name}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* 2. GPS Button */}
-                      <button
-                        type="button"
-                        className="loc-use-gps-btn"
-                        onClick={handleDetectLocation}
-                        disabled={detectingLocation}
-                      >
-                        <FaCrosshairs className={`loc-gps-icon ${detectingLocation ? 'spin-icon' : ''}`} />
-                        <span>{detectingLocation ? "Detecting your location..." : "📍 Use My Current Location"}</span>
-                      </button>
-
-                      {/* 3. Interactive Leaflet Map Container */}
-                      <div className="loc-map-wrapper">
-                        <div ref={mapContainerRef} className="loc-map-container" id="checkout-location-map"></div>
-                        <div className="loc-map-hint">
-                          💡 Drag marker or click map to pinpoint exact delivery spot
-                        </div>
-                      </div>
-
-                      {/* 4. Location Details & Confirmation Box */}
-                      {custLocation ? (
-                        <div className="loc-address-box">
-                          <div className="loc-address-info">
-                            <FaMapMarkerAlt className="loc-pin-badge" />
-                            <div className="loc-address-text">
-                              <h4 className="loc-area-name">{custAreaName || "Selected Location"}</h4>
-                              <p className="loc-full-text">{custLocation}</p>
-                              {custCoords && (
-                                <span className="loc-coords-tag">
-                                  Coords: {custCoords.lat.toFixed(5)}, {custCoords.lng.toFixed(5)}
-                                </span>
-                              )}
-                            </div>
-                            <button type="button" className="gps-change-btn" onClick={handleClearLocation}>
-                              Change
-                            </button>
+                  {/* Search Results Dropdown — Google Places predictions */}
+                  {searchResults.length > 0 && (
+                    <div className="dd-search-results">
+                      {searchResults.map((suggestion, idx) => {
+                        const pred = suggestion.placePrediction;
+                        const mainText = pred.mainText?.text || pred.text.toString().split(",")[0];
+                        const secondaryText = pred.secondaryText?.text || pred.text.toString().split(",").slice(1).join(",").trim();
+                        return (
+                          <div
+                            key={idx}
+                            className="dd-search-result-item"
+                            onClick={() => handleSelectSearchResult(suggestion)}
+                          >
+                            <FaMapMarkerAlt className="dd-result-pin" />
+                            <span>
+                              <strong className="dd-result-main">{mainText}</strong>
+                              {secondaryText && <span className="dd-result-secondary">{secondaryText}</span>}
+                            </span>
                           </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                          {!locationConfirmed ? (
-                            <button
-                              type="button"
-                              className="loc-confirm-btn"
-                              onClick={handleConfirmLocation}
-                            >
-                              <FaCheckCircle /> Confirm Delivery Location
-                            </button>
-                          ) : (
-                            <div className="loc-confirmed-banner">
-                              <FaCheckCircle /> Delivery Location Confirmed
-                            </div>
-                          )}
+                  {/* Interactive Map — Google Maps */}
+                  <div className="dd-map-wrap">
+                    <div ref={mapContainerRef} className="dd-map-container" id="checkout-location-map"></div>
+                    {showPinDragHint && (
+                      <div className="dd-map-hint-toast">
+                        <FaMapMarkerAlt className="dd-hint-pin" />
+                        <div>
+                          <strong>Search, drag the pin or tap the map to set your exact delivery location</strong>
+                          <p>This helps us deliver your order more accurately.</p>
                         </div>
+                        <button className="dd-hint-close" onClick={() => setShowPinDragHint(false)}>✕</button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Selected Address Card */}
+                  {custLocation ? (
+                    <div className="dd-selected-address">
+                      <div className="dd-selected-label">Selected Address</div>
+                      <div className="dd-selected-card">
+                        <div className="dd-selected-card-left">
+                          <FaMapMarkerAlt className="dd-selected-pin" />
+                          <div className="dd-selected-text">
+                            <strong>{custAreaName || custLocation.split(',')[0]}</strong>
+                            <span>{custLocation}</span>
+                          </div>
+                        </div>
+                        <button type="button" className="dd-change-btn" onClick={handleClearLocation}>Change</button>
+                      </div>
+                      {!locationConfirmed ? (
+                        <button type="button" className="dd-confirm-loc-btn" onClick={handleConfirmLocation}>
+                          <FaCheckCircle /> Confirm Delivery Location
+                        </button>
                       ) : (
-                        <div className="loc-pending-prompt">
-                          Please search address, use current location, or tap a point on the map.
+                        <div className="dd-loc-confirmed">
+                          <FaCheckCircle /> Delivery Location Confirmed ✓
                         </div>
                       )}
                     </div>
+                  ) : (
+                    <div className="dd-no-address-hint">
+                      <FaMapMarkerAlt /> Search address, use current location, or tap on the map
+                    </div>
+                  )}
 
-                    {detailsErrors.location && <span className="cust-error">{detailsErrors.location}</span>}
+                  {detailsErrors.location && <span className="cust-error dd-error">{detailsErrors.location}</span>}
+                </div>
+
+                {/* ── SECTION 2: CONTACT DETAILS ── */}
+                <div className="dd-section">
+                  <div className="dd-section-header">
+                    <span className="dd-section-icon"><FaPhone /></span>
+                    <span className="dd-section-title">Contact Details</span>
+                  </div>
+
+                  <div className="dd-contact-fields">
+                    <div className={`dd-field-group ${detailsErrors.name ? 'dd-field-error' : ''}`}>
+                      <label className="dd-field-label">Full Name</label>
+                      <div className="dd-field-input-wrap">
+                        <FaUser className="dd-field-icon" />
+                        <input
+                          type="text"
+                          className="dd-field-input"
+                          placeholder="Pavan V Vagale"
+                          value={custName}
+                          onChange={(e) => { setCustName(e.target.value); setDetailsErrors(p => ({ ...p, name: undefined })); }}
+                        />
+                      </div>
+                      {detailsErrors.name && <span className="cust-error dd-error">{detailsErrors.name}</span>}
+                    </div>
+
+                    <div className={`dd-field-group ${detailsErrors.phone ? 'dd-field-error' : ''}`}>
+                      <label className="dd-field-label">Phone Number</label>
+                      <div className="dd-field-input-wrap">
+                        <FaPhone className="dd-field-icon" />
+                        <input
+                          type="tel"
+                          className="dd-field-input"
+                          placeholder="+91 98765 43210"
+                          value={custPhone}
+                          maxLength={10}
+                          onChange={(e) => { setCustPhone(e.target.value.replace(/\D/g, '')); setDetailsErrors(p => ({ ...p, phone: undefined })); }}
+                        />
+                      </div>
+                      {detailsErrors.phone && <span className="cust-error dd-error">{detailsErrors.phone}</span>}
+                    </div>
+
+                    <div className={`dd-field-group ${detailsErrors.email ? 'dd-field-error' : ''}`}>
+                      <label className="dd-field-label">Email Address</label>
+                      <div className="dd-field-input-wrap">
+                        <FaEnvelope className="dd-field-icon" />
+                        <input
+                          type="email"
+                          className="dd-field-input"
+                          placeholder="your@email.com"
+                          value={custEmail}
+                          onChange={(e) => { setCustEmail(e.target.value); setDetailsErrors(p => ({ ...p, email: undefined })); }}
+                        />
+                      </div>
+                      {detailsErrors.email && <span className="cust-error dd-error">{detailsErrors.email}</span>}
+                    </div>
+
+                    <div className={`dd-field-group ${detailsErrors.doorNo ? 'dd-field-error' : ''}`}>
+                      <label className="dd-field-label">Door No., Floor & Building</label>
+                      <div className="dd-field-input-wrap">
+                        <FaHome className="dd-field-icon" />
+                        <input
+                          type="text"
+                          className="dd-field-input"
+                          placeholder="e.g. 12, 3rd Floor, HSR Layout"
+                          value={custDoorNo}
+                          onChange={(e) => { setCustDoorNo(e.target.value); setDetailsErrors(p => ({ ...p, doorNo: undefined })); }}
+                        />
+                      </div>
+                      {detailsErrors.doorNo && <span className="cust-error dd-error">{detailsErrors.doorNo}</span>}
+                    </div>
+
+                    <div className="dd-field-group">
+                      <label className="dd-field-label">Delivery Instructions <span className="dd-optional">(Optional)</span></label>
+                      <div className="dd-textarea-wrap">
+                        <textarea
+                          className="dd-field-textarea"
+                          placeholder="E.g. Please call before arriving, Leave at the gate, etc."
+                          value={deliveryInstructions}
+                          maxLength={100}
+                          rows={3}
+                          onChange={(e) => setDeliveryInstructions(e.target.value)}
+                        />
+                        <span className="dd-char-counter">{deliveryInstructions.length}/100</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <button className="upi-confirm-btn cust-proceed-btn" onClick={handleProceedToPayment}>
-                  <FaCheckCircle /> Continue to Payment
-                </button>
-
-                <div className="upi-secure-badge">
-                  <FaShieldAlt /> Your information is secure
+                {/* Continue Button */}
+                <div className="dd-footer">
+                  <button className="dd-continue-btn" onClick={handleProceedToPayment}>
+                    Continue to Payment <span className="dd-btn-arrow">→</span>
+                  </button>
+                  <div className="dd-secure-note">
+                    <FaShieldAlt /> Your details are safe and secure with us
+                  </div>
                 </div>
               </div>
             )}
@@ -838,7 +943,7 @@ export default function Cart() {
                     {razorpayLoading ? <FaSpinner className="spin-icon" /> : <FaCreditCard />}
                     <div>
                       <span className="upi-opt-title">
-                        {razorpayLoading ? "Opening payment…" : "Pay with Razorpay"}
+                        {razorpayLoading ? "Opening payment…" : "Pay Online with Razorpay"}
                       </span>
                       <span className="upi-opt-desc">Card · UPI · Netbanking · Wallets</span>
                     </div>
@@ -856,28 +961,6 @@ export default function Cart() {
                     <span className="upi-divider-line"></span>
                   </div>
 
-                  <button className="upi-option-btn upi-app-btn" onClick={handlePayWithApp}>
-                    <FaMobileAlt />
-                    <div>
-                      <span className="upi-opt-title">Pay with UPI App</span>
-                      <span className="upi-opt-desc">GPay, PhonePe, Paytm, etc.</span>
-                    </div>
-                  </button>
-
-                  <button className="upi-option-btn upi-qr-btn" onClick={() => setPaymentStep("qr")}>
-                    <FaQrcode />
-                    <div>
-                      <span className="upi-opt-title">Scan QR Code</span>
-                      <span className="upi-opt-desc">Scan with any UPI app</span>
-                    </div>
-                  </button>
-
-                  <div className="upi-divider-row">
-                    <span className="upi-divider-line"></span>
-                    <span className="upi-divider-text">OR</span>
-                    <span className="upi-divider-line"></span>
-                  </div>
-
                   <button className="upi-option-btn upi-cod-btn" onClick={() => setPaymentStep("cod")}>
                     <FaMoneyBillWave />
                     <div>
@@ -888,59 +971,7 @@ export default function Cart() {
                 </div>
 
                 <div className="upi-secure-badge">
-                  <FaShieldAlt /> Secure UPI Payment
-                </div>
-              </div>
-            )}
-
-            {/* ────── STEP: QR CODE ────── */}
-            {paymentStep === "qr" && (
-              <div className="upi-qr-step">
-                <button className="upi-back-btn" onClick={() => setPaymentStep("choose")}>
-                  <FaArrowLeft /> Back
-                </button>
-
-                <div className="upi-modal-header">
-                  <div className="upi-amount-badge">₹{total.toFixed(2)}</div>
-                  <h2>Scan & Pay</h2>
-                  <p className="upi-order-id">{orderId}</p>
-                </div>
-
-                <div className="upi-qr-card">
-                  <div className="upi-qr-wrapper">
-                    <QRCodeSVG
-                      value={upiUrl}
-                      size={200}
-                      level="H"
-                      includeMargin={true}
-                      bgColor="#ffffff"
-                      fgColor="#1e293b"
-                    />
-                  </div>
-                  <p className="upi-id-display">
-                    UPI ID: <strong>{UPI_ID}</strong>
-                  </p>
-                </div>
-
-                <div className="upi-timer">
-                  <span className={countdown <= 60 ? "upi-timer-warn" : ""}>
-                    ⏱ Expires in {formatTime(countdown)}
-                  </span>
-                </div>
-
-                <div className="upi-instructions">
-                  <p>1. Open any UPI app on your phone</p>
-                  <p>2. Scan the QR code above</p>
-                  <p>3. Confirm the payment of ₹{total.toFixed(2)}</p>
-                  <p>4. Click the button below after paying</p>
-                </div>
-
-                <button className="upi-confirm-btn" onClick={handleConfirmPayment}>
-                  <FaCheckCircle /> I've Completed the Payment
-                </button>
-
-                <div className="upi-secure-badge">
-                  <FaShieldAlt /> Secure UPI Payment
+                  <FaShieldAlt /> 100% Safe & Secure Payment
                 </div>
               </div>
             )}
@@ -1016,6 +1047,26 @@ export default function Cart() {
                 <p className="upi-success-amount">₹{total.toFixed(2)}</p>
                 <p>{paymentMethod === "cod" ? "Your order will be delivered soon. Pay at your doorstep." : "Your order has been placed successfully."}</p>
                 <p className="upi-order-id">{orderId}</p>
+
+                {/* View My Orders hint */}
+                <div className="cart-success-orders-hint">
+                  <FaClipboardList className="cart-hint-icon" />
+                  <div className="cart-hint-text">
+                    <strong>View your order details</strong>
+                    <span>Track your order status in real-time from the Orders section.</span>
+                  </div>
+                  <button
+                    className="cart-goto-orders-btn"
+                    onClick={() => {
+                      clearCart();
+                      setShowPayment(false);
+                      setPaymentStep("details");
+                      navigate("/my-orders");
+                    }}
+                  >
+                    My Orders →
+                  </button>
+                </div>
               </div>
             )}
           </div>

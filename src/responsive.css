@@ -42,11 +42,318 @@ body {
 
 @media (max-width: 750px) {
 
+  /* ── GLOBAL FONT SIZE REDUCTION (all pages ≤750px) ── */
+  html {
+    font-size: 14px !important;
+    /* down from default 16px → ~87.5% scale */
+  }
+
+  /* Tighten headings globally */
+  h1 {
+    font-size: 1.6rem !important;
+  }
+
+  h2 {
+    font-size: 1.3rem !important;
+  }
+
+  h3 {
+    font-size: 1.05rem !important;
+  }
+
+  h4 {
+    font-size: 0.95rem !important;
+  }
+
+  h5,
+  h6 {
+    font-size: 0.85rem !important;
+  }
+
+  /* General body text */
+  p,
+  label,
+  li,
+  a,
+  td,
+  th,
+  input,
+  textarea,
+  select,
+  button {
+    font-size: 0.875rem !important;
+  }
+
+  /* Headings with spans must inherit font size and weight */
+  h1 span,
+  h2 span,
+  h3 span,
+  h4 span,
+  h5 span,
+  h6 span,
+  .hero-left h1 span,
+  .hero-left h2 span,
+  .menu-section h1 span,
+  .gallery-section h1 span,
+  .section-title span,
+  .review-section .section-title span {
+    font-size: inherit !important;
+    font-weight: inherit !important;
+    line-height: inherit !important;
+  }
+
+  /* ── GLOBAL IMAGE SIZE REDUCTION (all pages ≤750px) ── */
+  img {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  /* Constrain standalone large images (hero, banners, cards, etc.) */
+  .hero-right img,
+  .about-img img,
+  .gallery-img,
+  .gallery-img img,
+  .contact-img img,
+  .review-avatar img,
+  .item-img,
+  .item-img img,
+  .menu-card img,
+  .admin-item-img,
+  .admin-item-img img {
+    max-width: 100% !important;
+    width: 100% !important;
+    height: auto !important;
+    object-fit: cover !important;
+  }
+
   .desktop-only-btn {
     display: none !important;
   }
 
+  /* ── GALLERY PAGE — 2-column grid on mobile (≤750px) ── */
+  .gallery-grid-container {
+    padding: 8px !important;
+    box-sizing: border-box !important;
+  }
+
+  .gallery-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .gallery-grid img {
+    width: 100% !important;
+    height: 140px !important;
+    object-fit: cover !important;
+    border-radius: 10px !important;
+    display: block !important;
+  }
+
+  /* ══════════════════════════════════════════════════════
+     HOME PAGE SECTION FIXES (≤750px)
+  ══════════════════════════════════════════════════════ */
+
+  /* ── ABOUT US (mobile ≤750px) ── */
+  .about-section {
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    padding: 20px !important;
+  }
+
+  .about-image {
+    width: 100% !important;
+    max-width: 100% !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    margin: 0 0 16px 0 !important;
+    padding: 0 !important;
+  }
+
+  .about-image img {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: unset !important;
+    object-fit: cover !important;
+    border-radius: 16px !important;
+    display: block !important;
+  }
+
+  .about-text {
+    width: 100% !important;
+    text-align: center !important;
+  }
+
+  .about-text {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+  }
+
+  .about-title,
+  .about-text h1,
+  .about-text h3,
+  .about-text p {
+    text-align: center !important;
+    width: 100% !important;
+  }
+
+  .about-title {
+    font-size: 1.55rem !important;
+    font-weight: 800 !important;
+    color: #1f2937 !important;
+    margin: 16px 0 10px !important;
+  }
+
+  .about-text .btn-red {
+    margin: 12px auto 0 !important;
+  }
+
+  /* ── IMAGE 3: SGS GUNDU PALAV hero ── */
+  .hero-section .hero-left h1,
+  .hero-left h1 {
+    font-size: 1.85rem !important;
+    line-height: 1.15 !important;
+    font-weight: 900 !important;
+    letter-spacing: 0.3px !important;
+  }
+
+  .hero-left h2 {
+    font-size: 1.15rem !important;
+    font-weight: 700 !important;
+  }
+
+  /* ── OUR SPECIAL MENU heading & MENU word ── */
+  .menu-section h1,
+  .home-container .menu-section h1 {
+    font-size: 1.55rem !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.5px !important;
+    display: block !important;
+    margin: 0 auto 10px auto !important;
+    text-align: center !important;
+  }
+
+  .menu-section h1 span,
+  .home-container .menu-section h1 span {
+    font-size: 1.55rem !important;
+    font-weight: 800 !important;
+    display: inline !important;
+  }
+
+  .menu-section p {
+    font-size: 0.85rem !important;
+    margin: 0 auto 16px auto !important;
+  }
+
+  /* ── GALLERY heading & GALLERY word ── */
+  .gallery-section h1,
+  .home-container .gallery-section h1 {
+    font-size: 1.55rem !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.5px !important;
+    display: block !important;
+    margin: 0 auto 10px auto !important;
+    text-align: center !important;
+  }
+
+  .gallery-section h1 span,
+  .home-container .gallery-section h1 span {
+    font-size: 1.55rem !important;
+    font-weight: 800 !important;
+    display: inline !important;
+  }
+
+  .gallery-section p {
+    font-size: 0.85rem !important;
+    margin: 0 auto 16px auto !important;
+  }
+
+  /* ── CUSTOMER REVIEWS heading & REVIEWS word ── */
+  .section-title,
+  .review-section .section-title {
+    font-size: 1.55rem !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.5px !important;
+    display: block !important;
+    margin: 0 auto 10px auto !important;
+    text-align: center !important;
+  }
+
+  .section-title span,
+  .review-section .section-title span {
+    font-size: 1.55rem !important;
+    font-weight: 800 !important;
+    display: inline !important;
+  }
+
+  .review-subtitle {
+    margin-top: 0 !important;
+    margin-bottom: 20px !important;
+    font-size: 0.88rem !important;
+    text-align: center !important;
+    display: block !important;
+  }
+
+  /* ── ALL REVIEWS PAGE (/reviews) (≤750px) ── */
+  .all-reviews-hero {
+    padding: 80px 14px 40px !important;
+  }
+
+  .all-reviews-hero h1 {
+    font-size: 1.6rem !important;
+  }
+
+  .all-reviews-hero p {
+    font-size: 0.88rem !important;
+  }
+
+  .reviews-summary-section {
+    margin: -25px auto 25px !important;
+    padding: 0 12px !important;
+  }
+
+  .reviews-summary-card {
+    flex-direction: column !important;
+    gap: 16px !important;
+    padding: 20px 16px !important;
+    border-radius: 16px !important;
+  }
+
+  .summary-left {
+    min-width: unset !important;
+    width: 100% !important;
+  }
+
+  .summary-big-rating {
+    font-size: 2.8rem !important;
+  }
+
+  .summary-right {
+    width: 100% !important;
+  }
+
+  .all-reviews-grid-container {
+    padding: 0 12px 60px !important;
+  }
+
+  .all-reviews-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+
+  .all-review-card {
+    padding: 16px !important;
+    border-radius: 14px !important;
+  }
+
   /* ── 1. HEADER / NAVBAR (WHEN SCREEN WIDTH <= 750px) ── */
+
   .burger-nav {
     padding: 6px 10px !important;
     min-height: auto !important;
@@ -261,12 +568,22 @@ body {
     margin: 0 auto 12px;
   }
 
+  .hero-left {
+    text-align: center;
+    align-items: center;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+  }
+
   .hero-section .btn-red {
     width: 85%;
     max-width: 200px;
     padding: 9px 18px;
     font-size: 0.85rem;
     border-radius: 22px;
+    margin-left: auto;
+    margin-right: auto;
   }
 
   .hero-right img {
@@ -372,6 +689,17 @@ body {
     height: 2.3rem !important;
     min-height: 2.3rem !important;
     max-height: 2.3rem !important;
+    transition: max-height 0.3s ease, height 0.3s ease;
+  }
+
+  /* Expanded state – tap on card to see full description */
+  .menu-card.desc-expanded p.desc {
+    -webkit-line-clamp: unset !important;
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: unset !important;
+    max-height: none !important;
   }
 
   .menu-card-footer {
@@ -607,6 +935,61 @@ body {
     flex-shrink: 0 !important;
   }
 
+  /* ── ADMIN GALLERY GRID (≤750px) ── */
+  .gallery-grid-admin {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 10px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .gallery-card-admin {
+    position: relative !important;
+    background: #ffffff !important;
+    border-radius: 12px !important;
+    overflow: hidden !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.05) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .gallery-card-admin img {
+    height: 120px !important;
+    width: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+  }
+
+  .gallery-card-caption {
+    font-size: 0.72rem !important;
+    padding: 6px 8px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .gallery-delete-btn {
+    position: absolute !important;
+    top: 6px !important;
+    right: 6px !important;
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 0.75rem !important;
+    border-radius: 6px !important;
+    background: rgba(239, 68, 68, 0.9) !important;
+    color: #ffffff !important;
+    border: none !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+    z-index: 2 !important;
+  }
+
   /* ── ADMIN PANEL RECENT ORDERS TABLE & BREAKDOWN FIX ── */
   .dashboard-grid-two {
     display: flex !important;
@@ -675,14 +1058,20 @@ body {
 
   .admin-mobile-tabs {
     display: flex !important;
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
     width: 100% !important;
+    height: 62px !important;
+    z-index: 999 !important;
+    background: #131b2e !important;
+    border-top: 1.5px solid rgba(251, 191, 36, 0.18) !important;
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.35) !important;
     justify-content: space-around !important;
-    background: #0f172a !important;
-    padding: 6px 0 !important;
-    border-bottom: 2px solid #1e293b !important;
+    align-items: stretch !important;
     box-sizing: border-box !important;
     margin: 0 !important;
-    overflow-x: auto !important;
   }
 
   /* ── 7. FOOTER MOBILE ── */
@@ -719,7 +1108,8 @@ body {
   .admin-main {
     margin-left: 0 !important;
     width: 100% !important;
-    padding-bottom: 70px !important; /* space for mobile tab bar */
+    padding-bottom: 70px !important;
+    /* space for mobile tab bar */
   }
 
   .admin-content {
@@ -934,7 +1324,282 @@ body {
     padding: 10px !important;
     font-size: 0.8rem !important;
   }
+
+  /* ── MY ORDERS PAGE — MOBILE (≤750px) ── */
+  .img-orders-page-wrapper {
+    padding: 16px 10px 80px !important;
+  }
+
+  .img-orders-page-container {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+
+  .img-orders-top-header {
+    margin-bottom: 16px !important;
+  }
+
+  .img-page-title {
+    font-size: 1.25rem !important;
+  }
+
+  .img-single-order-card {
+    padding: 16px !important;
+    border-radius: 16px !important;
+    gap: 16px !important;
+  }
+
+  /* Map bleeds full width on mobile */
+  .img-map-top-section {
+    margin: -16px -16px 0 -16px !important;
+    border-radius: 16px 16px 0 0 !important;
+  }
+
+  .img-map-top-section .gmap-canvas-container,
+  .img-map-top-section .gmap-live-canvas {
+    height: 220px !important;
+    min-height: 220px !important;
+  }
+
+  /* Hide map legend bar on mobile responsive size */
+  .gmap-legend-bar {
+    display: none !important;
+  }
+
+  /* Make Google Maps control buttons small on mobile responsive size */
+  .gmap-canvas-container button,
+  .gmap-canvas-container .gm-control-active,
+  .gmap-canvas-container .gm-svpc,
+  .gmap-canvas-container button[aria-label],
+  .gmap-canvas-container button[title] {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+    transform: scale(0.8) !important;
+  }
+
+  .gmap-canvas-container .gm-bundled-control,
+  .gmap-canvas-container .gmnoprint {
+    transform: scale(0.8) !important;
+    transform-origin: bottom right !important;
+  }
+
+  /* Live tracking header compact */
+  .img-card-title-text {
+    font-size: 0.88rem !important;
+    white-space: nowrap !important;
+  }
+
+  .track-eta-badge,
+  .track-distance-pill {
+    padding: 2px 7px !important;
+    font-size: 0.72rem !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+
+  .track-header-meta {
+    gap: 4px !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Summary bar compact & centered on mobile */
+  .img-summary-top-bar {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    width: 100% !important;
+    padding-bottom: 0 !important;
+    margin-bottom: 10px !important;
+  }
+
+  .img-summary-left {
+    justify-content: center !important;
+    align-items: center !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    gap: 0 !important;
+  }
+
+  .img-summary-id-group {
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    text-align: center !important;
+  }
+
+  .img-id-pill-row {
+    justify-content: center !important;
+    width: 100% !important;
+    text-align: center !important;
+  }
+
+  .img-order-id-title {
+    font-size: 1rem !important;
+    text-align: center !important;
+    width: 100% !important;
+  }
+
+  /* Hide out for delivery status badge, datetime, receipt icon, and need help on mobile responsive size */
+  .img-need-help-btn,
+  .img-summary-left .img-icon-badge,
+  .img-status-pill-badge,
+  .img-summary-datetime {
+    display: none !important;
+  }
+
+  /* Zomato items bar on mobile */
+  .zomato-items-summary-bar {
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+  }
+
+  .zomato-items-icon-wrap {
+    width: 38px !important;
+    height: 38px !important;
+  }
+
+  .zomato-items-count {
+    font-size: 0.85rem !important;
+  }
+
+  .zomato-items-address {
+    font-size: 0.72rem !important;
+    max-width: 150px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .zomato-items-total {
+    font-size: 0.9rem !important;
+  }
+
+  .zomato-items-expanded-panel {
+    padding: 12px !important;
+  }
+
+  /* Search card on mobile */
+  .myorders-search-card {
+    padding: 28px 16px !important;
+    border-radius: 16px !important;
+  }
+
+  .myorders-search-input-wrap {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding: 8px 12px !important;
+    border-radius: 12px !important;
+  }
+
+  .myorders-search-input {
+    width: 100% !important;
+    font-size: 0.9rem !important;
+    min-width: 0 !important;
+  }
+
+  .myorders-search-btn {
+    width: 100% !important;
+    justify-content: center !important;
+    padding: 9px 14px !important;
+    border-radius: 10px !important;
+  }
+
+  /* Timeline stepper on mobile — ultra clean horizontal 4-column layout */
+  .img-timeline-stepper-wrap {
+    position: relative !important;
+    display: grid !important;
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 4px !important;
+    margin: 12px 0 6px !important;
+    padding: 6px 0 !important;
+  }
+
+  .img-stepper-line-track {
+    position: absolute !important;
+    top: 22px !important;
+    left: 8% !important;
+    right: 8% !important;
+    height: 3px !important;
+    width: auto !important;
+    bottom: auto !important;
+  }
+
+  .img-stepper-line-fill {
+    height: 100% !important;
+    transition: width 0.4s ease !important;
+  }
+
+  .img-step-col {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 4px !important;
+    text-align: center !important;
+  }
+
+  .img-step-circle-icon {
+    width: 32px !important;
+    height: 32px !important;
+    font-size: 0.78rem !important;
+    margin-bottom: 4px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .img-step-text-wrap {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    width: 100% !important;
+  }
+
+  .img-step-title {
+    font-size: 0.72rem !important;
+    white-space: normal !important;
+    word-break: break-word !important;
+    text-align: center !important;
+    line-height: 1.15 !important;
+    font-weight: 700 !important;
+  }
+
+  .img-step-time {
+    font-size: 0.62rem !important;
+    text-align: center !important;
+  }
+
+  /* Delivery partner card on mobile */
+  .zomato-dp-avatar-wrap {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .zomato-dp-name {
+    font-size: 0.95rem !important;
+  }
+
+  .zomato-dp-sub {
+    font-size: 0.8rem !important;
+  }
+
+  .zomato-dp-call-circle {
+    width: 42px !important;
+    height: 42px !important;
+    font-size: 1rem !important;
+  }
+
+  /* Cancel button on mobile */
+  .img-cancel-order-full-btn {
+    width: 100% !important;
+    justify-content: center !important;
+    padding: 10px 16px !important;
+  }
+
+  .img-items-total-highlight-bar {
+    padding: 10px 14px !important;
+  }
 }
+
 
 /* ═══════════════════════════════════════════════════════════════════════════════
    SMALL MOBILE SCREENS (max-width: 400px)
@@ -979,5 +1644,44 @@ body {
   .add-btn {
     padding: 6px 4px !important;
     font-size: 0.68rem !important;
+  }
+
+  /* Live Floating Banner on mobile — ultra compact & sleek */
+  .img-live-floating-banner {
+    position: fixed !important;
+    bottom: 68px !important;
+    left: 10px !important;
+    right: 10px !important;
+    width: auto !important;
+    max-width: 100% !important;
+    border-radius: 12px !important;
+    padding: 6px 12px !important;
+    box-shadow: 0 4px 16px rgba(5, 150, 105, 0.35) !important;
+    z-index: 1099 !important;
+  }
+
+  .img-live-banner-content {
+    gap: 8px !important;
+  }
+
+  .img-live-banner-icon {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 0.85rem !important;
+    border-radius: 6px !important;
+  }
+
+  .img-live-banner-title {
+    font-size: 0.78rem !important;
+    line-height: 1.15 !important;
+  }
+
+  .img-live-banner-sub {
+    font-size: 0.65rem !important;
+  }
+
+  .img-live-banner-arrow {
+    font-size: 0.75rem !important;
+    margin-left: 4px !important;
   }
 }
