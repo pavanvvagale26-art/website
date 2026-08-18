@@ -1,4 +1,4 @@
-import React, { useState, useContext, useEffect, useMemo } from "react";
+import React, { useState, useContext, useEffect } from "react";
 import { AuthContext } from "../context/AuthContext";
 import { MenuContext } from "../context/MenuContext";
 import { OrderContext } from "../context/OrderContext";
@@ -9,9 +9,9 @@ import {
   FaPlus, FaTrash, FaCheck, FaFire, FaTruck, FaImage, FaImages,
   FaRupeeSign, FaShoppingBag, FaMotorcycle, FaArrowUp, FaEdit, FaTimes, FaSave,
   FaPhone, FaEnvelope, FaUser, FaMapMarkerAlt, FaCommentAlt,
-  FaClock, FaUtensils, FaChartLine, FaReceipt, FaBell, FaVolumeMute, FaVolumeUp
+  FaClock, FaUtensils, FaChartLine, FaReceipt, FaBell, FaVolumeMute
 } from "react-icons/fa";
-import { startNotificationSound, stopNotificationSound } from "../utils/notificationSound";
+import { stopNotificationSound } from "../utils/notificationSound";
 import "../App.css";
 
 export default function AdminPanel() {

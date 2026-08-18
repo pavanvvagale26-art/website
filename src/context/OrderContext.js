@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useCallback, useMemo, useRef, useContext } from "react";
+import React, { createContext, useState, useEffect, useCallback, useMemo, useContext } from "react";
 import { AuthContext } from "./AuthContext";
 import { startNotificationSound, stopNotificationSound } from "../utils/notificationSound";
 
@@ -20,7 +20,6 @@ export function OrderProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [serverOnline, setServerOnline] = useState(true);
   const [activeDeliveryPartners, setActiveDeliveryPartners] = useState([]);
-  const pollRef = useRef(null);
 
   // Access token from AuthContext for authenticated requests
   const { token, user } = useContext(AuthContext);

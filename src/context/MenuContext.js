@@ -33,7 +33,7 @@ const initialMenu = {
 };
 
 export function MenuProvider({ children }) {
-  const { token, user } = useContext(AuthContext);
+  const { token } = useContext(AuthContext);
 
   // Initialize from localStorage for instant display, then sync from server
   const [menu, setMenu] = useState(() => {

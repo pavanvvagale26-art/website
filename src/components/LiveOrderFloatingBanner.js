@@ -95,7 +95,7 @@ export default function LiveOrderFloatingBanner() {
     return activeList.sort(
       (a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date)
     )[0];
-  }, [orders, user, savedPhone, location.pathname]);
+  }, [orders, user, savedPhone]);
 
   const isMyOrdersPage = location.pathname === "/my-orders";
   const isExcludedPage =

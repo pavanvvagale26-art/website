@@ -10,7 +10,7 @@ import {
   FaSatelliteDish, FaMoneyBillWave, FaQrcode, FaMobileAlt,
   FaUser, FaBell, FaVolumeMute
 } from "react-icons/fa";
-import { startNotificationSound, stopNotificationSound, primeAudio } from "../utils/notificationSound";
+import { stopNotificationSound, primeAudio } from "../utils/notificationSound";
 import "../App.css";
 
 // ——— UPI CONFIG (same as customer checkout) ———
