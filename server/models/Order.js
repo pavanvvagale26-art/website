@@ -80,6 +80,20 @@ const orderSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    deliveryPartnerId: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    deliveryPartnerName: {
+      type: String,
+      default: null,
+    },
+    deliveryLocation: {
+      latitude: { type: Number, default: null },
+      longitude: { type: Number, default: null },
+      updatedAt: { type: Date, default: null },
+    },
     rejectedBy: {
       type: [String],
       default: [],

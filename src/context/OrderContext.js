@@ -216,24 +216,38 @@ export function OrderProvider({ children }) {
   // ── Accept delivery ─────────────────────────────────────────────────────────────
   const acceptDelivery = useCallback(async (orderId, partnerName) => {
     stopNotificationSound();
+    const partnerId = user?.id || user?._id || null;
     setOrders((prev) =>
       prev.map((o) =>
         o.id === orderId
-          ? { ...o, deliveryPartner: partnerName, assignedTo: null, status: "out_for_delivery" }
+          ? {
+              ...o,
+              deliveryPartner: partnerName,
+              deliveryPartnerName: partnerName,
+              deliveryPartnerId: partnerId,
+              assignedTo: null,
+              status: "out_for_delivery",
+            }
           : o
       )
     );
     try {
-      await fetch(`${API_URL}/orders/${orderId}`, {
+      const res = await fetch(`${API_URL}/orders/${orderId}`, {
         method: "PATCH",
         headers: authHeaders(),
         body: JSON.stringify({ deliveryPartner: partnerName, assignedTo: null, status: "out_for_delivery" }),
       });
+      if (res.ok) {
+        const updated = await res.json();
+        setOrders((prev) =>
+          prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o))
+        );
+      }
     } catch (err) {
       console.error("acceptDelivery error:", err.message);
     }
-    addToast("Delivery accepted!", "success");
-  }, [addToast, authHeaders]);
+    addToast("Delivery accepted! Live GPS tracking starting...", "success");
+  }, [addToast, authHeaders, user]);
 
   // ── Reject delivery ─────────────────────────────────────────────────────────────
   const rejectDelivery = useCallback(async (orderId, partnerName) => {

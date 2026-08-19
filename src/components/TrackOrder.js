@@ -72,42 +72,77 @@ export default function TrackOrder() {
   const total = batch ? batch.reduce((sum, o) => sum + (o.total || 0), 0) : 0;
   const itemNames = batch ? batch.map((o) => o.item).join(", ") : "";
 
-  // Poll delivery partner location from localStorage
-  const pollLocation = useCallback(() => {
-    try {
-      const saved = localStorage.getItem("sgs_delivery_location");
-      if (saved) {
-        const data = JSON.parse(saved);
-        const age = Date.now() - (data.timestamp || 0);
+  const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+  const firstOrderId = batch && batch.length > 0 ? (batch[0].id || batch[0].orderId) : null;
 
-        // Only use if data is less than 60 seconds old
-        if (age < 60000 && data.lat && data.lng) {
-          setDpLocation({ lat: data.lat, lng: data.lng });
-          setDpInfo({ name: data.partnerName, phone: data.phone });
-          setIsLive(true);
+  // Poll delivery partner location from backend API or localStorage
+  const pollLocation = useCallback(async () => {
+    let gotBackendLocation = false;
 
-          // Calculate distance and ETA to customer
-          if (customerInfo?.coords?.lat && customerInfo?.coords?.lng) {
-            const dist = getDistanceKm(
-              data.lat, data.lng,
-              customerInfo.coords.lat, customerInfo.coords.lng
-            );
-            setDistance(dist);
-            setEta(getETA(dist));
+    if (firstOrderId) {
+      try {
+        const res = await fetch(`${API_URL}/orders/${firstOrderId}/tracking`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.deliveryPartner && data.deliveryPartner.latitude && data.deliveryPartner.longitude) {
+            const lat = Number(data.deliveryPartner.latitude);
+            const lng = Number(data.deliveryPartner.longitude);
+            setDpLocation({ lat, lng });
+            setDpInfo({ name: data.deliveryPartner.name, phone: "" });
+            setIsLive(true);
+            gotBackendLocation = true;
+
+            if (customerInfo?.coords?.lat && customerInfo?.coords?.lng) {
+              const dist = getDistanceKm(
+                lat, lng,
+                Number(customerInfo.coords.lat), Number(customerInfo.coords.lng)
+              );
+              setDistance(dist);
+              setEta(getETA(dist));
+            }
           }
-        } else {
-          setIsLive(false);
         }
+      } catch (err) {
+        // network fallback
       }
-    } catch (e) {
-      console.error("Error polling delivery location:", e);
     }
-  }, [customerInfo]);
 
-  // Start polling every 5 seconds
+    if (!gotBackendLocation) {
+      try {
+        const saved = localStorage.getItem("sgs_delivery_location");
+        if (saved) {
+          const data = JSON.parse(saved);
+          const age = Date.now() - (data.timestamp || 0);
+
+          // Only use if data is less than 60 seconds old
+          if (age < 60000 && data.lat && data.lng) {
+            setDpLocation({ lat: data.lat, lng: data.lng });
+            setDpInfo({ name: data.partnerName, phone: data.phone });
+            setIsLive(true);
+
+            // Calculate distance and ETA to customer
+            if (customerInfo?.coords?.lat && customerInfo?.coords?.lng) {
+              const dist = getDistanceKm(
+                data.lat, data.lng,
+                Number(customerInfo.coords.lat), Number(customerInfo.coords.lng)
+              );
+              setDistance(dist);
+              setEta(getETA(dist));
+            }
+          } else {
+            setIsLive(false);
+          }
+        }
+      } catch (e) {
+        console.error("Error polling delivery location:", e);
+      }
+    }
+  }, [customerInfo, firstOrderId, API_URL]);
+
+  // Start polling every 3 seconds
   useEffect(() => {
     pollLocation(); // Initial poll
-    const interval = setInterval(pollLocation, 5000);
+    const interval = setInterval(pollLocation, 3000);
     return () => clearInterval(interval);
   }, [pollLocation]);
 

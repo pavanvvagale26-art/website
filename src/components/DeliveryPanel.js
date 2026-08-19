@@ -44,7 +44,7 @@ const openGoogleMapsRoute = (order) => {
 };
 
 export default function DeliveryPanel() {
-  const { user, logout, updateDeliveryLocation } = useContext(AuthContext);
+  const { user, token, logout, updateDeliveryLocation } = useContext(AuthContext);
   const {
     todayOrders,
     acceptDelivery,
@@ -58,10 +58,14 @@ export default function DeliveryPanel() {
   const navigate = useNavigate();
 
   const [locationActive, setLocationActive] = useState(false);
+  const [locationError, setLocationError] = useState("");
   const [lastLocation, setLastLocation] = useState(null);
   const [showQrFor, setShowQrFor] = useState(null); // orderId for which QR is open
   const [refreshing, setRefreshing] = useState(false);
   const watchIdRef = useRef(null);
+  const lastSentTimeRef = useRef(0);
+
+  const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -76,30 +80,100 @@ export default function DeliveryPanel() {
     }
   }, [user, navigate]);
 
-  // Geolocation tracking
+  // Orders accepted/being delivered by this delivery partner
+  const myOrders = useMemo(() => {
+    if (!user) return [];
+    const myName = (user.name || "").trim().toLowerCase();
+    const myId = (user.id || user._id || "").toString();
+    return (todayOrders || []).filter((o) => {
+      if (o.deliveryPartnerId && o.deliveryPartnerId === myId) return true;
+      if (o.deliveryPartner && o.deliveryPartner.trim().toLowerCase() === myName) return true;
+      return false;
+    });
+  }, [todayOrders, user]);
+
+  const activeDeliveries = useMemo(() => {
+    return myOrders.filter((o) => o.status === "out_for_delivery");
+  }, [myOrders]);
+
+  const completedDeliveries = useMemo(() => {
+    return myOrders.filter((o) => o.status === "delivered");
+  }, [myOrders]);
+
+  // ── Continuous Geolocation tracking & streaming to backend ───────────────────
   useEffect(() => {
     if (!user || user.role !== "delivery") return;
 
-    if ("geolocation" in navigator) {
-      watchIdRef.current = navigator.geolocation.watchPosition(
-        (pos) => {
-          setLocationActive(true);
-          setLastLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-          updateDeliveryLocation(pos.coords.latitude, pos.coords.longitude);
-        },
-        () => {
-          setLocationActive(false);
-        },
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
-      );
+    if (!("geolocation" in navigator)) {
+      setLocationError("Geolocation is not supported by your device/browser.");
+      return;
     }
+
+    const onLocationSuccess = (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      setLocationActive(true);
+      setLocationError("");
+      setLastLocation({ lat, lng });
+      updateDeliveryLocation(lat, lng);
+
+      // Throttle backend streaming to every 3 seconds while delivering
+      const now = Date.now();
+      if (now - lastSentTimeRef.current >= 3000) {
+        lastSentTimeRef.current = now;
+
+        // Send latest GPS location to all active delivery orders
+        if (activeDeliveries.length > 0 && token) {
+          activeDeliveries.forEach((order) => {
+            fetch(`${API_URL}/orders/${order.id}/delivery-location`, {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ latitude: lat, longitude: lng }),
+            }).catch((err) => {
+              console.warn(`Failed to update GPS for ${order.id}:`, err.message);
+            });
+          });
+        }
+      }
+    };
+
+    const onLocationError = (err) => {
+      setLocationActive(false);
+      switch (err.code) {
+        case err.PERMISSION_DENIED:
+          setLocationError("Location permission is required to provide live delivery tracking. Please allow location access in your browser/device settings.");
+          break;
+        case err.POSITION_UNAVAILABLE:
+          setLocationError("GPS location unavailable. Please ensure your device location is turned on.");
+          break;
+        case err.TIMEOUT:
+          setLocationError("GPS request timed out. Retrying...");
+          break;
+        default:
+          setLocationError("Unable to retrieve device GPS coordinates.");
+      }
+    };
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      onLocationSuccess,
+      onLocationError,
+      {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 10000,
+      }
+    );
 
     return () => {
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
       }
     };
-  }, [user, updateDeliveryLocation]);
+  }, [user, token, activeDeliveries, updateDeliveryLocation, API_URL]);
 
   // Orders specifically assigned to THIS partner, OR unassigned out_for_delivery orders (safety net)
   const availableOrders = useMemo(() => {
@@ -136,16 +210,6 @@ export default function DeliveryPanel() {
     navigate("/");
   };
 
-  // Orders accepted/being delivered by this delivery partner
-  const myOrders = (todayOrders || []).filter((o) => {
-    if (!o.deliveryPartner) return false;
-    const myName = (user?.name || "").trim().toLowerCase();
-    return o.deliveryPartner.trim().toLowerCase() === myName;
-  });
-
-  const activeDeliveries = myOrders.filter((o) => o.status === "out_for_delivery");
-  const completedDeliveries = myOrders.filter((o) => o.status === "delivered");
-
   return (
     <div className="delivery-panel">
       {/* ── LIVE RINGING ALERT BANNER FOR NEW DELIVERY ASSIGNMENT ── */}
@@ -173,6 +237,22 @@ export default function DeliveryPanel() {
         </div>
       )}
 
+      {/* GPS Location Warning / Live Banner */}
+      {locationError && (
+        <div className="delivery-gps-warning-banner" style={{ background: "#fef2f2", borderLeft: "4px solid #ef4444", padding: "12px 16px", margin: "10px 16px", borderRadius: "8px", color: "#991b1b", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div>
+            <strong>📍 GPS Warning:</strong> {locationError}
+          </div>
+        </div>
+      )}
+
+      {locationActive && activeDeliveries.length > 0 && (
+        <div className="delivery-gps-active-banner" style={{ background: "#f0fdf4", borderLeft: "4px solid #22c55e", padding: "10px 16px", margin: "10px 16px", borderRadius: "8px", color: "#166534", display: "flex", alignItems: "center", gap: "8px", fontSize: "14px" }}>
+          <span style={{ display: "inline-block", width: "10px", height: "10px", borderRadius: "50%", background: "#22c55e" }}></span>
+          <strong>Live GPS Active:</strong> Streaming real-time coordinates to customer ({activeDeliveries.length} active {activeDeliveries.length === 1 ? "delivery" : "deliveries"}).
+        </div>
+      )}
+
       {/* Top Header */}
       <header className="delivery-header">
         <div className="delivery-header-left">
@@ -186,7 +266,7 @@ export default function DeliveryPanel() {
           {/* Location Sharing Indicator */}
           <div className={`location-badge ${locationActive ? "location-active" : "location-inactive"}`}>
             <FaSatelliteDish className={locationActive ? "pulse-icon" : ""} />
-            <span>{locationActive ? "Live" : "Offline"}</span>
+            <span>{locationActive ? "GPS Live" : "GPS Idle"}</span>
           </div>
           <button
             className="d-refresh-btn"

@@ -542,6 +542,24 @@ app.patch(
         return res.status(400).json({ error: "Invalid order ID format" });
       }
 
+      const existingOrder = await Order.findOne({ orderId: id });
+      if (!existingOrder) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+
+      // If delivery partner is updating, ensure they own this order or are accepting an available one
+      if (req.user.role === "delivery") {
+        const isCurrentlyAssigned =
+          (existingOrder.deliveryPartnerId && existingOrder.deliveryPartnerId === req.user.id) ||
+          (existingOrder.deliveryPartner && existingOrder.deliveryPartner.toLowerCase() === (req.user.name || "").toLowerCase()) ||
+          (existingOrder.assignedTo && existingOrder.assignedTo.toLowerCase() === (req.user.name || "").toLowerCase()) ||
+          (!existingOrder.deliveryPartner && existingOrder.status === "out_for_delivery");
+
+        if (!isCurrentlyAssigned) {
+          return res.status(403).json({ error: "Access denied. Order is not assigned to you." });
+        }
+      }
+
       const allowedFields = req.user.role === "admin" ? ADMIN_ALLOWED_FIELDS : DELIVERY_ALLOWED_FIELDS;
       const updates = {};
       for (const key of allowedFields) {
@@ -556,6 +574,16 @@ app.patch(
 
       if (updates.status && !VALID_STATUSES.has(updates.status)) {
         return res.status(400).json({ error: "Invalid status value" });
+      }
+
+      // When delivery partner accepts an order, link their authenticated MongoDB user id and name from JWT
+      if (req.user.role === "delivery") {
+        if (updates.deliveryPartner || updates.status === "out_for_delivery") {
+          updates.deliveryPartnerId = req.user.id;
+          updates.deliveryPartnerName = req.user.name;
+          updates.deliveryPartner = req.user.name;
+          updates.assignedTo = null;
+        }
       }
 
       let updated = await Order.findOneAndUpdate(
@@ -609,6 +637,111 @@ app.patch(
     }
   }
 );
+
+// ── PATCH /api/orders/:orderId/delivery-location ──────────────────────────────
+// Authenticated delivery partners only — continuously streams GPS location to MongoDB
+app.patch(
+  "/api/orders/:orderId/delivery-location",
+  authMiddleware,
+  requireRole("delivery"),
+  async (req, res) => {
+    try {
+      const { orderId } = req.params;
+      const { latitude, longitude, lat, lng } = req.body;
+
+      const latVal = parseFloat(latitude !== undefined ? latitude : lat);
+      const lngVal = parseFloat(longitude !== undefined ? longitude : lng);
+
+      if (
+        !isFinite(latVal) ||
+        !isFinite(lngVal) ||
+        latVal < -90 ||
+        latVal > 90 ||
+        lngVal < -180 ||
+        lngVal > 180
+      ) {
+        return res.status(400).json({ error: "Invalid coordinates format" });
+      }
+
+      const order = await Order.findOne({ orderId });
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+
+      // Verify the order is assigned to this delivery partner
+      const isAssigned =
+        (order.deliveryPartnerId && order.deliveryPartnerId === req.user.id) ||
+        (order.deliveryPartner &&
+          order.deliveryPartner.toLowerCase() === (req.user.name || "").toLowerCase()) ||
+        (order.assignedTo &&
+          order.assignedTo.toLowerCase() === (req.user.name || "").toLowerCase());
+
+      if (!isAssigned && req.user.role !== "admin") {
+        return res.status(403).json({ error: "Access denied. Order is not assigned to you." });
+      }
+
+      const now = new Date();
+      order.deliveryLocation = {
+        latitude: latVal,
+        longitude: lngVal,
+        updatedAt: now,
+      };
+      if (!order.deliveryPartnerId) {
+        order.deliveryPartnerId = req.user.id;
+      }
+      if (!order.deliveryPartnerName) {
+        order.deliveryPartnerName = req.user.name;
+      }
+      await order.save();
+
+      return res.status(200).json({
+        success: true,
+        deliveryLocation: order.deliveryLocation,
+      });
+    } catch (err) {
+      console.error("PATCH /api/orders/:orderId/delivery-location error:", err.message);
+      return res.status(500).json({ error: "Failed to update delivery location" });
+    }
+  }
+);
+
+// ── GET /api/orders/:orderId/tracking ─────────────────────────────────────────
+// Customer and live tracking endpoint — returns real-time order, partner GPS, and customer coordinates
+app.get("/api/orders/:orderId/tracking", async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const order = await Order.findOne({ orderId }).lean();
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    return res.status(200).json({
+      order: {
+        id: order.orderId,
+        status: order.status,
+        item: order.item,
+        items: order.items || [],
+        total: order.total,
+        createdAt: order.createdAt,
+      },
+      deliveryPartner: {
+        id: order.deliveryPartnerId || null,
+        name: order.deliveryPartnerName || order.deliveryPartner || null,
+        latitude: order.deliveryLocation?.latitude ?? null,
+        longitude: order.deliveryLocation?.longitude ?? null,
+        lastUpdated: order.deliveryLocation?.updatedAt ?? null,
+      },
+      customerLocation: {
+        latitude: order.coords?.lat ?? null,
+        longitude: order.coords?.lng ?? null,
+        address: order.location || "",
+      },
+    });
+  } catch (err) {
+    console.error("GET /api/orders/:orderId/tracking error:", err.message);
+    return res.status(500).json({ error: "Failed to get order tracking" });
+  }
+});
 
 // ── POST /api/create-order ───────────────────────────────────────────────────
 // Authenticated customers only — creates a Razorpay payment order
@@ -777,6 +910,14 @@ async function startServer() {
 
     await mongoose.connect(process.env.MONGODB_URI);
     console.log("✅  Connected to MongoDB Atlas");
+
+    // Idempotent check/seed for default Admin & Delivery accounts
+    try {
+      const { seedUsers } = require("./scripts/seed-users");
+      await seedUsers();
+    } catch (seedErr) {
+      console.warn("⚠️  User seed check error:", seedErr.message);
+    }
 
     app.listen(PORT, () => {
       console.log(`\n🚀  SGS Restaurant API running on http://localhost:${PORT}`);

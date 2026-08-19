@@ -103,46 +103,85 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
   const custLng = info?.coords?.lng ? Number(info.coords.lng) : null;
   const hasCustCoords = !!(custLat && custLng);
 
-  // ─── Poll delivery partner GPS every 2s ───────────────────────────────────
-  const pollLocation = useCallback(() => {
-    try {
-      const saved = localStorage.getItem("sgs_delivery_location");
-      if (saved) {
-        const data = JSON.parse(saved);
-        const age = Date.now() - (data.timestamp || 0);
-        if (age < 120000 && data.lat && data.lng) {
-          const lat = Number(data.lat);
-          const lng = Number(data.lng);
-          setDpLocation({ lat, lng });
-          setIsLive(true);
-          const secs = Math.floor(age / 1000);
-          setLastUpdatedTime(secs < 5 ? "Just now" : `${secs}s ago`);
-          if (custLat && custLng) {
-            const dist = getDistanceKm(lat, lng, custLat, custLng);
-            setDistance(dist);
-            setEtaMins(Math.max(2, Math.round((dist / 25) * 60 + 2)));
+  const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+  const orderId = info?.id || info?.orderId;
+
+  // ─── Poll delivery partner GPS from Backend API (with local fallback) ─────────
+  const pollLocation = useCallback(async () => {
+    let gotBackendLocation = false;
+
+    if (orderId) {
+      try {
+        const res = await fetch(`${API_URL}/orders/${orderId}/tracking`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.deliveryPartner && data.deliveryPartner.latitude && data.deliveryPartner.longitude) {
+            const lat = Number(data.deliveryPartner.latitude);
+            const lng = Number(data.deliveryPartner.longitude);
+            setDpLocation({ lat, lng });
+            setIsLive(true);
+            gotBackendLocation = true;
+
+            if (data.deliveryPartner.lastUpdated) {
+              const age = Date.now() - new Date(data.deliveryPartner.lastUpdated).getTime();
+              const secs = Math.max(0, Math.floor(age / 1000));
+              setLastUpdatedTime(secs < 6 ? "Just now" : `${secs}s ago`);
+            } else {
+              setLastUpdatedTime("Just now");
+            }
+
+            if (custLat && custLng) {
+              const dist = getDistanceKm(lat, lng, custLat, custLng);
+              setDistance(dist);
+              setEtaMins(Math.max(2, Math.round((dist / 25) * 60 + 2)));
+            }
+          }
+        }
+      } catch (err) {
+        // network fallback
+      }
+    }
+
+    if (!gotBackendLocation) {
+      try {
+        const saved = localStorage.getItem("sgs_delivery_location");
+        if (saved) {
+          const data = JSON.parse(saved);
+          const age = Date.now() - (data.timestamp || 0);
+          if (age < 120000 && data.lat && data.lng) {
+            const lat = Number(data.lat);
+            const lng = Number(data.lng);
+            setDpLocation({ lat, lng });
+            setIsLive(true);
+            const secs = Math.floor(age / 1000);
+            setLastUpdatedTime(secs < 5 ? "Just now" : `${secs}s ago`);
+            if (custLat && custLng) {
+              const dist = getDistanceKm(lat, lng, custLat, custLng);
+              setDistance(dist);
+              setEtaMins(Math.max(2, Math.round((dist / 25) * 60 + 2)));
+            }
+          } else {
+            setIsLive(false);
+            setLastUpdatedTime("Offline");
           }
         } else {
-          setIsLive(false);
-          setLastUpdatedTime("Offline");
+          if (custLat && custLng) {
+            const dist = getDistanceKm(
+              RESTAURANT_COORDS.lat, RESTAURANT_COORDS.lng, custLat, custLng
+            );
+            setDistance(dist);
+            setEtaMins(Math.max(3, Math.round((dist / 25) * 60 + 3)));
+          }
         }
-      } else {
-        if (custLat && custLng) {
-          const dist = getDistanceKm(
-            RESTAURANT_COORDS.lat, RESTAURANT_COORDS.lng, custLat, custLng
-          );
-          setDistance(dist);
-          setEtaMins(Math.max(3, Math.round((dist / 25) * 60 + 3)));
-        }
+      } catch (e) {
+        console.error("Location poll error:", e);
       }
-    } catch (e) {
-      console.error("Location poll error:", e);
     }
-  }, [custLat, custLng]);
+  }, [orderId, custLat, custLng, API_URL]);
 
   useEffect(() => {
     pollLocation();
-    const interval = setInterval(pollLocation, 2000);
+    const interval = setInterval(pollLocation, 2500);
     return () => clearInterval(interval);
   }, [pollLocation]);
 

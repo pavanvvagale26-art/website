@@ -23,13 +23,9 @@ const userSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
-    password: {
+    passwordHash: {
       type: String,
-      // Required only for local (email/password) signups — Google users won't have one
-      required: function () {
-        return this.provider === "local";
-      },
-      minlength: [6, "Password must be at least 6 characters"],
+      default: null,
     },
     googleId: {
       type: String,
@@ -48,8 +44,19 @@ const userSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true },
   }
 );
+
+// Virtual alias for password <-> passwordHash compatibility
+userSchema.virtual("password")
+  .get(function () {
+    return this.passwordHash;
+  })
+  .set(function (val) {
+    this.passwordHash = val;
+  });
 
 // Index for fast lookups
 userSchema.index({ googleId: 1 }, { sparse: true });

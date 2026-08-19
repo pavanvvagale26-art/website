@@ -6,48 +6,13 @@ const User = require("../models/User");
 // ── Security logger (never logs passwords, tokens, or secrets) ───────────────
 function securityLog(event, details = {}) {
   const safe = { ...details };
-  // Scrub any accidentally included sensitive fields
   delete safe.password;
+  delete safe.passwordHash;
   delete safe.token;
   delete safe.secret;
   delete safe.credential;
   console.log(`[SECURITY] ${event}`, JSON.stringify(safe));
 }
-
-// ── Load admin/delivery credentials from environment variables ───────────────
-// Format: "email1:pass1,email2:pass2"
-const DEFAULT_ADMIN_CREDENTIALS = "admin@sgs.com:admin123,admin2@sgs.com:admin123,pavan@sgs.com:pavan123";
-const DEFAULT_DELIVERY_CREDENTIALS = "delivery1@sgs.com:delivery123,delivery2@sgs.com:delivery123,delivery3@sgs.com:delivery123,delivery4@sgs.com:delivery123";
-
-function loadStaticCredentials(envVar, fallback = "") {
-  const raw = process.env[envVar] || fallback;
-  const map = {};
-  raw.split(",").forEach((pair) => {
-    const colonIdx = pair.indexOf(":");
-    if (colonIdx === -1) return;
-    const email = pair.slice(0, colonIdx).trim().toLowerCase();
-    const password = pair.slice(colonIdx + 1).trim();
-    if (email && password) map[email] = password;
-  });
-  return map;
-}
-
-// Loaded once at startup — safe, server-side only (falls back to defaults if env vars not set on hosting platform)
-const ADMIN_CREDENTIALS = loadStaticCredentials("ADMIN_CREDENTIALS", DEFAULT_ADMIN_CREDENTIALS);
-const DELIVERY_CREDENTIALS = loadStaticCredentials("DELIVERY_CREDENTIALS", DEFAULT_DELIVERY_CREDENTIALS);
-
-// ── Static user metadata (no passwords) ─────────────────────────────────────
-const ADMIN_METADATA = {
-  "admin@sgs.com":    { id: "admin-001", name: "Admin",   role: "admin" },
-  "admin2@sgs.com":   { id: "admin-002", name: "Admin 2", role: "admin" },
-  "pavan@sgs.com":    { id: "admin-003", name: "Pavan",   role: "admin" },
-};
-const DELIVERY_METADATA = {
-  "delivery1@sgs.com": { id: "delivery-001", name: "Delivery Partner 1", role: "delivery" },
-  "delivery2@sgs.com": { id: "delivery-002", name: "Delivery Partner 2", role: "delivery" },
-  "delivery3@sgs.com": { id: "delivery-003", name: "Delivery Partner 3", role: "delivery" },
-  "delivery4@sgs.com": { id: "delivery-004", name: "Delivery Partner 4", role: "delivery" },
-};
 
 // Google OAuth client
 let googleClient = null;
@@ -60,20 +25,24 @@ function getGoogleClient() {
 
 // ── Helper: generate JWT ─────────────────────────────────────────────────────
 function generateToken(user) {
+  const userId = (user._id || user.id).toString();
   return jwt.sign(
-    { id: user.id || user._id, email: user.email, role: user.role, name: user.name || "" },
+    { id: userId, email: user.email, role: user.role, name: user.name || "" },
     process.env.JWT_SECRET || "sgs_restaurant_jwt_secret_change_in_production_2024",
     { expiresIn: "7d" }
   );
 }
 
-// ── Helper: sanitize user for response (no password) ─────────────────────────
+// ── Helper: sanitize user for response (never returns passwordHash or password) ─
 function sanitizeUser(user) {
   const obj = user.toObject ? user.toObject() : { ...user };
   delete obj.password;
+  delete obj.passwordHash;
   delete obj.__v;
+  const id = obj._id || obj.id;
   return {
-    id: obj._id || obj.id,
+    _id: id,
+    id: id,
     name: obj.name,
     email: obj.email,
     phone: obj.phone || "",
@@ -81,12 +50,13 @@ function sanitizeUser(user) {
     role: obj.role,
     googleId: obj.googleId || null,
     createdAt: obj.createdAt,
+    updatedAt: obj.updatedAt,
   };
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
 // POST /api/auth/login
-// Handles customer logins (MongoDB) AND admin/delivery logins (env-var credentials)
+// Authenticates all roles (customer, admin, delivery) through MongoDB
 // ══════════════════════════════════════════════════════════════════════════════
 exports.login = async (req, res) => {
   try {
@@ -100,66 +70,37 @@ exports.login = async (req, res) => {
       });
     }
 
-    // ── Check admin credentials (env-var backed) ──
-    if (ADMIN_CREDENTIALS[normalizedEmail] !== undefined) {
-      if (ADMIN_CREDENTIALS[normalizedEmail] === password) {
-        const meta = ADMIN_METADATA[normalizedEmail] || { id: "admin-x", name: "Admin", role: "admin" };
-        const userObj = { ...meta, email: normalizedEmail };
-        const token = generateToken(userObj);
-        securityLog("ADMIN_LOGIN_SUCCESS", { email: normalizedEmail, id: meta.id });
-        return res.status(200).json({
-          success: true,
-          message: "Login successful!",
-          token,
-          user: { ...userObj, provider: "local" },
-        });
-      } else {
-        securityLog("ADMIN_LOGIN_FAIL", { email: normalizedEmail, reason: "wrong_password" });
-        return res.status(401).json({ success: false, message: "Invalid email or password." });
-      }
-    }
-
-    // ── Check delivery credentials (env-var backed) ──
-    if (DELIVERY_CREDENTIALS[normalizedEmail] !== undefined) {
-      if (DELIVERY_CREDENTIALS[normalizedEmail] === password) {
-        const meta = DELIVERY_METADATA[normalizedEmail] || { id: "delivery-x", name: "Delivery Partner", role: "delivery" };
-        const userObj = { ...meta, email: normalizedEmail };
-        const token = generateToken(userObj);
-        securityLog("DELIVERY_LOGIN_SUCCESS", { email: normalizedEmail, id: meta.id });
-        return res.status(200).json({
-          success: true,
-          message: "Login successful!",
-          token,
-          user: { ...userObj, provider: "local" },
-        });
-      } else {
-        securityLog("DELIVERY_LOGIN_FAIL", { email: normalizedEmail, reason: "wrong_password" });
-        return res.status(401).json({ success: false, message: "Invalid email or password." });
-      }
-    }
-
-    // ── Customer login via MongoDB ──
+    // Find user by normalized email in MongoDB
     const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
-      securityLog("CUSTOMER_LOGIN_FAIL", { email: normalizedEmail, reason: "user_not_found" });
+      securityLog("LOGIN_FAIL", { email: normalizedEmail, reason: "user_not_found" });
       return res.status(401).json({ success: false, message: "Invalid email or password." });
     }
 
-    if (user.provider === "google" && !user.password) {
+    // Check if account only has Google auth (no local password set)
+    const storedHash = user.passwordHash || user.password;
+    if (user.provider === "google" && !storedHash) {
       return res.status(401).json({
         success: false,
         message: "This account uses Google Sign-In. Please log in with Google.",
       });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      securityLog("CUSTOMER_LOGIN_FAIL", { email: normalizedEmail, reason: "wrong_password" });
+    if (!storedHash) {
+      securityLog("LOGIN_FAIL", { email: normalizedEmail, reason: "no_password_set" });
       return res.status(401).json({ success: false, message: "Invalid email or password." });
     }
 
+    // Compare password with bcrypt hash
+    const isMatch = await bcrypt.compare(password, storedHash);
+    if (!isMatch) {
+      securityLog("LOGIN_FAIL", { email: normalizedEmail, role: user.role, reason: "wrong_password" });
+      return res.status(401).json({ success: false, message: "Invalid email or password." });
+    }
+
+    // Generate JWT token containing user id, email, role, and name
     const token = generateToken(user);
-    securityLog("CUSTOMER_LOGIN_SUCCESS", { email: normalizedEmail, id: user._id });
+    securityLog("LOGIN_SUCCESS", { email: normalizedEmail, role: user.role, id: user._id });
 
     return res.status(200).json({
       success: true,
@@ -178,6 +119,7 @@ exports.login = async (req, res) => {
 
 // ══════════════════════════════════════════════════════════════════════════════
 // POST /api/auth/signup
+// Customer signup only — never allows elevation to admin or delivery
 // ══════════════════════════════════════════════════════════════════════════════
 exports.signup = async (req, res) => {
   try {
@@ -205,26 +147,21 @@ exports.signup = async (req, res) => {
 
     const normalizedEmail = email.toLowerCase().trim();
 
-    // Prevent using admin/delivery email slots for customer accounts
-    if (ADMIN_CREDENTIALS[normalizedEmail] || DELIVERY_CREDENTIALS[normalizedEmail]) {
-      return res.status(409).json({ success: false, message: "An account with this email already exists." });
-    }
-
     const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return res.status(409).json({ success: false, message: "An account with this email already exists." });
     }
 
-    const salt = await bcrypt.genSalt(12);  // Increased from 10 to 12 rounds
-    const hashedPassword = await bcrypt.hash(password, salt);
+    const salt = await bcrypt.genSalt(12);
+    const passwordHash = await bcrypt.hash(password, salt);
 
     const user = await User.create({
-      name: name.trim().slice(0, 100),  // Max 100 chars
+      name: name.trim().slice(0, 100),
       email: normalizedEmail,
       phone: phone ? phone.trim().slice(0, 20) : "",
-      password: hashedPassword,
+      passwordHash,
       provider: "local",
-      role: "customer",  // NEVER trust role from frontend
+      role: "customer", // NEVER trust role from frontend
     });
 
     securityLog("CUSTOMER_SIGNUP", { email: normalizedEmail, id: user._id });
@@ -268,17 +205,17 @@ exports.googleLogin = async (req, res) => {
 
     const payload = ticket.getPayload();
     const { sub: googleId, email, name } = payload;
-    const normalizedEmail = email.toLowerCase();
-
-    // Prevent Google login hijacking admin/delivery emails
-    if (ADMIN_CREDENTIALS[normalizedEmail] || DELIVERY_CREDENTIALS[normalizedEmail]) {
-      return res.status(403).json({
-        success: false,
-        message: "This account cannot use Google Sign-In.",
-      });
-    }
+    const normalizedEmail = email.toLowerCase().trim();
 
     let user = await User.findOne({ $or: [{ googleId }, { email: normalizedEmail }] });
+
+    // Block Google login from accessing Admin or Delivery accounts
+    if (user && (user.role === "admin" || user.role === "delivery")) {
+      return res.status(403).json({
+        success: false,
+        message: "Admin and Delivery Partner accounts must authenticate using their credentials.",
+      });
+    }
 
     if (user) {
       if (!user.googleId) {
@@ -292,7 +229,7 @@ exports.googleLogin = async (req, res) => {
         email: normalizedEmail,
         googleId,
         provider: "google",
-        role: "customer",  // ALWAYS customer for Google OAuth
+        role: "customer", // ALWAYS customer for Google OAuth
       });
       securityLog("GOOGLE_SIGNUP", { email: normalizedEmail, id: user._id });
     }
@@ -314,17 +251,17 @@ exports.googleLogin = async (req, res) => {
 
 // ══════════════════════════════════════════════════════════════════════════════
 // POST /api/auth/google-token
-// Accepts access_token + userinfo from useGoogleLogin (implicit flow) custom button
+// Accepts access_token + userinfo from useGoogleLogin (implicit flow)
 // ══════════════════════════════════════════════════════════════════════════════
 exports.googleTokenLogin = async (req, res) => {
   try {
-    const { access_token, email, name, sub, email_verified } = req.body;
+    const { access_token, email, name, sub } = req.body;
 
     if (!access_token || !email || !sub) {
       return res.status(400).json({ success: false, message: "Google token, email and sub are required." });
     }
 
-    // Verify the access token is valid by calling Google's userinfo endpoint server-side
+    // Verify the access token server-side with Google
     let verifiedInfo;
     try {
       const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
@@ -341,23 +278,22 @@ exports.googleTokenLogin = async (req, res) => {
       return res.status(401).json({ success: false, message: "Could not retrieve email from Google." });
     }
 
-    // Cross-check that the email matches what was sent from the frontend
-    const normalizedEmail = verifiedInfo.email.toLowerCase();
-    if (normalizedEmail !== email.toLowerCase()) {
+    const normalizedEmail = verifiedInfo.email.toLowerCase().trim();
+    if (normalizedEmail !== email.toLowerCase().trim()) {
       return res.status(401).json({ success: false, message: "Token mismatch. Please try again." });
     }
 
     const googleId = verifiedInfo.sub || sub;
 
-    // Prevent Google login hijacking admin/delivery emails
-    if (ADMIN_CREDENTIALS[normalizedEmail] || DELIVERY_CREDENTIALS[normalizedEmail]) {
+    let user = await User.findOne({ $or: [{ googleId }, { email: normalizedEmail }] });
+
+    // Block Google login from accessing Admin or Delivery accounts
+    if (user && (user.role === "admin" || user.role === "delivery")) {
       return res.status(403).json({
         success: false,
-        message: "This account cannot use Google Sign-In.",
+        message: "Admin and Delivery Partner accounts must authenticate using their credentials.",
       });
     }
-
-    let user = await User.findOne({ $or: [{ googleId }, { email: normalizedEmail }] });
 
     if (user) {
       if (!user.googleId) {
@@ -393,21 +329,13 @@ exports.googleTokenLogin = async (req, res) => {
 
 // ══════════════════════════════════════════════════════════════════════════════
 // GET /api/auth/me
+// Returns authenticated user details from MongoDB using JWT user id
 // ══════════════════════════════════════════════════════════════════════════════
 exports.getMe = async (req, res) => {
   try {
-    const { role, id, email } = req.user;
+    const { id } = req.user;
 
-    // For admin/delivery (env-var accounts), return the JWT payload info
-    if (role === "admin" || role === "delivery") {
-      return res.status(200).json({
-        success: true,
-        user: { id, email, role, provider: "local" },
-      });
-    }
-
-    // For customers, look up from DB to get latest data
-    const user = await User.findById(id).select("-password -__v");
+    const user = await User.findById(id).select("-password -passwordHash -__v");
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found." });
     }
