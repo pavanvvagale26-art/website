@@ -32,7 +32,10 @@ function authMiddleware(req, res, next) {
       });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET || "sgs_restaurant_jwt_secret_change_in_production_2024"
+    );
 
     // Attach necessary user fields — never the full JWT payload
     req.user = {

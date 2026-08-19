@@ -16,8 +16,11 @@ function securityLog(event, details = {}) {
 
 // ── Load admin/delivery credentials from environment variables ───────────────
 // Format: "email1:pass1,email2:pass2"
-function loadStaticCredentials(envVar) {
-  const raw = process.env[envVar] || "";
+const DEFAULT_ADMIN_CREDENTIALS = "admin@sgs.com:admin123,admin2@sgs.com:admin123,pavan@sgs.com:pavan123";
+const DEFAULT_DELIVERY_CREDENTIALS = "delivery1@sgs.com:delivery123,delivery2@sgs.com:delivery123,delivery3@sgs.com:delivery123,delivery4@sgs.com:delivery123";
+
+function loadStaticCredentials(envVar, fallback = "") {
+  const raw = process.env[envVar] || fallback;
   const map = {};
   raw.split(",").forEach((pair) => {
     const colonIdx = pair.indexOf(":");
@@ -29,9 +32,9 @@ function loadStaticCredentials(envVar) {
   return map;
 }
 
-// Loaded once at startup — safe, server-side only
-const ADMIN_CREDENTIALS = loadStaticCredentials("ADMIN_CREDENTIALS");
-const DELIVERY_CREDENTIALS = loadStaticCredentials("DELIVERY_CREDENTIALS");
+// Loaded once at startup — safe, server-side only (falls back to defaults if env vars not set on hosting platform)
+const ADMIN_CREDENTIALS = loadStaticCredentials("ADMIN_CREDENTIALS", DEFAULT_ADMIN_CREDENTIALS);
+const DELIVERY_CREDENTIALS = loadStaticCredentials("DELIVERY_CREDENTIALS", DEFAULT_DELIVERY_CREDENTIALS);
 
 // ── Static user metadata (no passwords) ─────────────────────────────────────
 const ADMIN_METADATA = {
@@ -59,7 +62,7 @@ function getGoogleClient() {
 function generateToken(user) {
   return jwt.sign(
     { id: user.id || user._id, email: user.email, role: user.role, name: user.name || "" },
-    process.env.JWT_SECRET,
+    process.env.JWT_SECRET || "sgs_restaurant_jwt_secret_change_in_production_2024",
     { expiresIn: "7d" }
   );
 }
