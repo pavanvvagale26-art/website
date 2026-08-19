@@ -193,8 +193,17 @@ export default function MyOrders() {
   };
 
   const getDeliveryPartner = (batch) => {
-    const withPartner = batch.find((o) => o.deliveryPartner);
-    return withPartner ? withPartner.deliveryPartner : null;
+    const withPartner = batch.find(
+      (o) => o.deliveryPartner || o.deliveryPartnerName || o.assignedTo
+    );
+    return withPartner
+      ? withPartner.deliveryPartnerName || withPartner.deliveryPartner || withPartner.assignedTo
+      : null;
+  };
+
+  const getDeliveryPartnerPhone = (batch) => {
+    const withPartner = batch.find((o) => o.deliveryPartnerPhone);
+    return withPartner ? withPartner.deliveryPartnerPhone : null;
   };
 
   const getBatchTotal = (batch) => {
@@ -272,6 +281,7 @@ export default function MyOrders() {
                   const info = getCustomerInfo(batch);
                   const batchStatus = getBatchStatus(batch);
                   const deliveryPartner = getDeliveryPartner(batch);
+                  const deliveryPartnerPhone = getDeliveryPartnerPhone(batch);
                   const batchTotal = getBatchTotal(batch);
                   const firstOrder = batch[0] || {};
                   const displayId = firstOrder.id || `SGS${7824 + idx}`;
@@ -489,7 +499,7 @@ export default function MyOrders() {
                       )}
 
                       {/* ── DELIVERY PARTNER ROW (Zomato Style) ── */}
-                      {isAcceptedOrBeyond && (
+                      {isAcceptedOrBeyond && deliveryPartner && (
                         <div className="img-card-section zomato-dp-section">
                           <div className="zomato-dp-card">
                             <div className="zomato-dp-left">
@@ -503,18 +513,20 @@ export default function MyOrders() {
                               </div>
                               <div className="zomato-dp-info">
                                 <h4 className="zomato-dp-name">
-                                  {(deliveryPartner || "SHASHANK").toUpperCase()}
+                                  {deliveryPartner.toUpperCase()}
                                 </h4>
                                 <span className="zomato-dp-sub">Delivery Partner</span>
                               </div>
                             </div>
-                            <a
-                              href={`tel:${info.phone || '7892271507'}`}
-                              className="zomato-dp-call-circle"
-                              title="Call Partner"
-                            >
-                              <FaPhone />
-                            </a>
+                            {deliveryPartnerPhone && (
+                              <a
+                                href={`tel:${deliveryPartnerPhone}`}
+                                className="zomato-dp-call-circle"
+                                title={`Call ${deliveryPartner}`}
+                              >
+                                <FaPhone />
+                              </a>
+                            )}
                           </div>
                         </div>
                       )}

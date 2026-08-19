@@ -643,12 +643,13 @@ app.patch(
         return res.status(400).json({ error: "Invalid status value" });
       }
 
-      // When delivery partner accepts an order, link their authenticated MongoDB user id and name from JWT
+      // When delivery partner accepts an order, link their authenticated MongoDB user id, name, and phone from JWT
       if (req.user.role === "delivery") {
         if (updates.deliveryPartner || updates.status === "out_for_delivery") {
           updates.deliveryPartnerId = req.user.id;
           updates.deliveryPartnerName = req.user.name;
           updates.deliveryPartner = req.user.name;
+          updates.deliveryPartnerPhone = req.user.phone || null;
           updates.assignedTo = null;
         }
       }
@@ -759,6 +760,9 @@ app.patch(
       if (!order.deliveryPartnerName) {
         order.deliveryPartnerName = req.user.name;
       }
+      if (!order.deliveryPartnerPhone && req.user.phone) {
+        order.deliveryPartnerPhone = req.user.phone;
+      }
       await order.save();
 
       return res.status(200).json({
@@ -782,6 +786,21 @@ app.get("/api/orders/:orderId/tracking", async (req, res) => {
       return res.status(404).json({ error: "Order not found" });
     }
 
+    let partnerPhone = order.deliveryPartnerPhone || null;
+    if (!partnerPhone && (order.deliveryPartnerId || order.deliveryPartnerName || order.deliveryPartner)) {
+      const User = require("./models/User");
+      const dp = await User.findOne({
+        $or: [
+          ...(mongoose.isValidObjectId(order.deliveryPartnerId) ? [{ _id: order.deliveryPartnerId }] : []),
+          { name: order.deliveryPartnerName || order.deliveryPartner },
+          { username: order.deliveryPartnerName || order.deliveryPartner },
+        ],
+      }).select("phone name").lean();
+      if (dp && dp.phone) {
+        partnerPhone = dp.phone;
+      }
+    }
+
     return res.status(200).json({
       order: {
         id: order.orderId,
@@ -794,6 +813,7 @@ app.get("/api/orders/:orderId/tracking", async (req, res) => {
       deliveryPartner: {
         id: order.deliveryPartnerId || null,
         name: order.deliveryPartnerName || order.deliveryPartner || null,
+        phone: partnerPhone || null,
         latitude: order.deliveryLocation?.latitude ?? null,
         longitude: order.deliveryLocation?.longitude ?? null,
         lastUpdated: order.deliveryLocation?.updatedAt ?? null,

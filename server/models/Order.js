@@ -89,6 +89,10 @@ const orderSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    deliveryPartnerPhone: {
+      type: String,
+      default: null,
+    },
     deliveryLocation: {
       latitude: { type: Number, default: null },
       longitude: { type: Number, default: null },

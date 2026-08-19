@@ -88,7 +88,10 @@ export default function TrackOrder() {
             const lat = Number(data.deliveryPartner.latitude);
             const lng = Number(data.deliveryPartner.longitude);
             setDpLocation({ lat, lng });
-            setDpInfo({ name: data.deliveryPartner.name, phone: "" });
+            setDpInfo({
+              name: data.deliveryPartner.name,
+              phone: data.deliveryPartner.phone || "",
+            });
             setIsLive(true);
             gotBackendLocation = true;
 
@@ -392,11 +395,11 @@ export default function TrackOrder() {
                   </div>
                   <div className="dp-card-details">
                     <p className="dp-card-name">
-                      <FaUser /> {dpInfo?.name || deliveryPartner}
+                      <FaUser /> {dpInfo?.name || deliveryPartner || "Delivery Partner"}
                     </p>
-                    {(dpInfo?.phone || batch[0]?.phone) && (
+                    {(dpInfo?.phone || batch?.find((o) => o.deliveryPartnerPhone)?.deliveryPartnerPhone) && (
                       <p className="dp-card-phone">
-                        <FaPhone /> {dpInfo?.phone || batch[0]?.phone}
+                        <FaPhone /> {dpInfo?.phone || batch.find((o) => o.deliveryPartnerPhone)?.deliveryPartnerPhone}
                       </p>
                     )}
                     {isLive && dpLocation && (
