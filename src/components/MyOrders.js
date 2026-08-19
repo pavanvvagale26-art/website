@@ -515,7 +515,9 @@ export default function MyOrders() {
                                 <h4 className="zomato-dp-name">
                                   {deliveryPartner.toUpperCase()}
                                 </h4>
-                                <span className="zomato-dp-sub">Delivery Partner</span>
+                                <span className="zomato-dp-sub">
+                                  Delivery Partner {deliveryPartnerPhone ? `• 📞 ${deliveryPartnerPhone}` : ""}
+                                </span>
                               </div>
                             </div>
                             {deliveryPartnerPhone && (

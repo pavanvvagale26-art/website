@@ -4,6 +4,7 @@ import {
   FaClock,
   FaCrosshairs,
   FaExternalLinkAlt,
+  FaPhone,
 } from "react-icons/fa";
 import "../App.css";
 
@@ -92,6 +93,10 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
   const routeFetchTimerRef = useRef(null);
 
   const [dpLocation, setDpLocation] = useState(null);
+  const [dpInfo, setDpInfo] = useState({
+    name: deliveryPartner || "Delivery Partner",
+    phone: "",
+  });
   const [distance, setDistance] = useState(null);
   const [etaMins, setEtaMins] = useState(null);
   const [lastUpdatedTime, setLastUpdatedTime] = useState("Just now");
@@ -115,25 +120,31 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
         const res = await fetch(`${API_URL}/orders/${orderId}/tracking`);
         if (res.ok) {
           const data = await res.json();
-          if (data && data.deliveryPartner && data.deliveryPartner.latitude && data.deliveryPartner.longitude) {
-            const lat = Number(data.deliveryPartner.latitude);
-            const lng = Number(data.deliveryPartner.longitude);
-            setDpLocation({ lat, lng });
-            setIsLive(true);
-            gotBackendLocation = true;
+          if (data && data.deliveryPartner) {
+            const partnerName = data.deliveryPartner.name || deliveryPartner || "Delivery Partner";
+            const partnerPhone = data.deliveryPartner.phone || "";
+            setDpInfo({ name: partnerName, phone: partnerPhone });
 
-            if (data.deliveryPartner.lastUpdated) {
-              const age = Date.now() - new Date(data.deliveryPartner.lastUpdated).getTime();
-              const secs = Math.max(0, Math.floor(age / 1000));
-              setLastUpdatedTime(secs < 6 ? "Just now" : `${secs}s ago`);
-            } else {
-              setLastUpdatedTime("Just now");
-            }
+            if (data.deliveryPartner.latitude && data.deliveryPartner.longitude) {
+              const lat = Number(data.deliveryPartner.latitude);
+              const lng = Number(data.deliveryPartner.longitude);
+              setDpLocation({ lat, lng });
+              setIsLive(true);
+              gotBackendLocation = true;
 
-            if (custLat && custLng) {
-              const dist = getDistanceKm(lat, lng, custLat, custLng);
-              setDistance(dist);
-              setEtaMins(Math.max(2, Math.round((dist / 25) * 60 + 2)));
+              if (data.deliveryPartner.lastUpdated) {
+                const age = Date.now() - new Date(data.deliveryPartner.lastUpdated).getTime();
+                const secs = Math.max(0, Math.floor(age / 1000));
+                setLastUpdatedTime(secs < 6 ? "Just now" : `${secs}s ago`);
+              } else {
+                setLastUpdatedTime("Just now");
+              }
+
+              if (custLat && custLng) {
+                const dist = getDistanceKm(lat, lng, custLat, custLng);
+                setDistance(dist);
+                setEtaMins(Math.max(2, Math.round((dist / 25) * 60 + 2)));
+              }
             }
           }
         }
@@ -177,7 +188,7 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
         console.error("Location poll error:", e);
       }
     }
-  }, [orderId, custLat, custLng, API_URL]);
+  }, [orderId, custLat, custLng, API_URL, deliveryPartner]);
 
   useEffect(() => {
     pollLocation();
@@ -513,13 +524,85 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
               <span>GPS Live</span>
             </div>
           )}
-
-
         </div>
       </div>
 
+      {/* ─── Delivery Partner Details Strip ─── */}
+      {(dpInfo?.name || deliveryPartner) && (
+        <div
+          className="track-dp-summary-card"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "12px 16px",
+            background: "#ffffff",
+            borderTop: "1px solid #f1f5f9",
+            borderRadius: "0 0 12px 12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <div
+              style={{
+                width: "40px",
+                height: "40px",
+                borderRadius: "50%",
+                background: "#eff6ff",
+                color: "#2563eb",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "18px",
+              }}
+            >
+              <FaMotorcycle />
+            </div>
+            <div>
+              <div style={{ fontWeight: "700", color: "#1e293b", fontSize: "15px" }}>
+                {dpInfo?.name || deliveryPartner}
+              </div>
+              <div
+                style={{
+                  fontSize: "13px",
+                  color: "#64748b",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  marginTop: "2px",
+                }}
+              >
+                <span>Delivery Partner</span>
+                {dpInfo?.phone && (
+                  <span style={{ fontWeight: "600", color: "#0f172a" }}>• 📞 {dpInfo.phone}</span>
+                )}
+              </div>
+            </div>
+          </div>
 
-
+          {dpInfo?.phone && (
+            <a
+              href={`tel:${dpInfo.phone}`}
+              className="zomato-dp-call-circle"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "40px",
+                height: "40px",
+                borderRadius: "50%",
+                background: "#22c55e",
+                color: "#ffffff",
+                textDecoration: "none",
+                fontSize: "16px",
+                boxShadow: "0 2px 6px rgba(34,197,94,0.3)",
+              }}
+              title={`Call ${dpInfo?.name || deliveryPartner}`}
+            >
+              <FaPhone />
+            </a>
+          )}
+        </div>
+      )}
     </div>
   );
 }
