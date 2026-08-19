@@ -125,7 +125,9 @@ export default function DeliveryPanel() {
         // Send latest GPS location to all active delivery orders
         if (activeDeliveries.length > 0 && token) {
           activeDeliveries.forEach((order) => {
-            fetch(`${API_URL}/orders/${order.id}/delivery-location`, {
+            const targetOrderId = order.id || order.orderId;
+            if (!targetOrderId) return;
+            fetch(`${API_URL}/orders/${targetOrderId}/delivery-location`, {
               method: "PATCH",
               headers: {
                 "Content-Type": "application/json",
@@ -133,7 +135,7 @@ export default function DeliveryPanel() {
               },
               body: JSON.stringify({ latitude: lat, longitude: lng }),
             }).catch((err) => {
-              console.warn(`Failed to update GPS for ${order.id}:`, err.message);
+              console.warn(`Failed to update GPS for ${targetOrderId}:`, err.message);
             });
           });
         }

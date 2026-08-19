@@ -104,7 +104,7 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
   const hasCustCoords = !!(custLat && custLng);
 
   const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
-  const orderId = info?.id || info?.orderId;
+  const orderId = info?.id || info?.orderId || info?._id;
 
   // ─── Poll delivery partner GPS from Backend API (with local fallback) ─────────
   const pollLocation = useCallback(async () => {

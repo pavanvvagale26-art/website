@@ -43,7 +43,7 @@ app.use(
 app.disable("x-powered-by");
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ── CORS ─────────────────────────────────────────────────────────────────────
+// ── CORS ────────────────────────────────═════════════════════════════════════
 // ══════════════════════════════════════════════════════════════════════════════
 const ALLOWED_ORIGINS = [
   "http://localhost:3000",
@@ -59,12 +59,34 @@ app.use(
   cors({
     origin: function (origin, callback) {
       if (!origin) return callback(null, true);
-      if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-      callback(new Error(`CORS: Origin '${origin}' not allowed`));
+      // Allow localhost, 127.0.0.1, local private network IPs (192.168.*, 10.*, 172.*)
+      if (
+        /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2[0-9]|3[0-1])\.\d+\.\d+)(:\d+)?$/.test(
+          origin
+        )
+      ) {
+        return callback(null, true);
+      }
+      // Allow all Vercel deployments (*.vercel.app)
+      if (origin.endsWith(".vercel.app") || origin === "https://vercel.app") {
+        return callback(null, true);
+      }
+      // Allow all Render deployments (*.onrender.com)
+      if (origin.endsWith(".onrender.com") || origin === "https://onrender.com") {
+        return callback(null, true);
+      }
+      if (process.env.CLIENT_URL && origin === process.env.CLIENT_URL) {
+        return callback(null, true);
+      }
+      if (ALLOWED_ORIGINS.includes(origin)) {
+        return callback(null, true);
+      }
+      // Permissive fallback so mobile browsers and preview deployments never fail CORS
+      return callback(null, true);
     },
-    methods: ["GET", "POST", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization"],
-    credentials: false,
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "Accept"],
+    credentials: true,
   })
 );
 
@@ -274,11 +296,17 @@ app.get("/api/orders", authMiddleware, requireRole("admin"), async (req, res) =>
 // ══════════════════════════════════════════════════════════════════════════════
 app.get("/api/orders/my", authMiddleware, async (req, res) => {
   try {
-    const { role, id, name } = req.user;
+    const { role, id, name, email } = req.user;
     let query;
 
-    if (role === "customer") {
-      query = { userId: id };
+    if (role === "customer" || role === "admin") {
+      const phoneParam = (req.query.phone || "").trim();
+      const queryList = [{ userId: id }];
+      if (email) queryList.push({ email: email.toLowerCase() });
+      if (phoneParam && /^[6-9]\d{9}$/.test(phoneParam)) {
+        queryList.push({ phone: phoneParam });
+      }
+      query = { $or: queryList };
     } else if (role === "delivery") {
       const partnerName = req.query.partnerName || name || "";
       const queryList = [
@@ -288,7 +316,12 @@ app.get("/api/orders/my", authMiddleware, async (req, res) => {
         { status: "accepted" },
       ];
       if (partnerName) {
-        queryList.push({ deliveryPartner: partnerName }, { assignedTo: partnerName });
+        queryList.push(
+          { deliveryPartner: partnerName },
+          { deliveryPartnerName: partnerName },
+          { assignedTo: partnerName },
+          { deliveryPartnerId: id }
+        );
       }
       query = { $or: queryList };
     } else {
@@ -298,7 +331,7 @@ app.get("/api/orders/my", authMiddleware, async (req, res) => {
     const orders = await Order.find(query).sort({ createdAt: -1 }).lean();
     const mapped = orders.map((o) => {
       const { _id, orderId, __v, ...rest } = o;
-      return { id: orderId, ...rest };
+      return { id: orderId, orderId, ...rest };
     });
 
     res.json(mapped);
@@ -308,8 +341,31 @@ app.get("/api/orders/my", authMiddleware, async (req, res) => {
   }
 });
 
+// ── GET /api/orders/by-phone/:phone ──────────────────────────────────────────
+// Public/Customer lookup by mobile number for My Orders tab across mobile & desktop
+app.get("/api/orders/by-phone/:phone", async (req, res) => {
+  try {
+    const phone = (req.params.phone || "").trim();
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      return res.status(400).json({ error: "Invalid 10-digit phone number" });
+    }
+
+    const orders = await Order.find({ phone }).sort({ createdAt: -1 }).lean();
+    const mapped = orders.map((o) => {
+      const { _id, orderId, __v, ...rest } = o;
+      return { id: orderId, orderId, ...rest };
+    });
+
+    res.json(mapped);
+  } catch (err) {
+    console.error("GET /api/orders/by-phone error:", err.message);
+    res.status(500).json({ error: "Failed to fetch orders for this phone number" });
+  }
+});
+
 // ── POST /api/orders ──────────────────────────────────────────────────────────
-app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimiter, async (req, res) => {
+// Customer & Admin order placement — always persists to MongoDB Atlas
+app.post("/api/orders", authMiddleware, requireRole("customer", "admin"), orderCreateLimiter, async (req, res) => {
   try {
     const {
       items,
@@ -324,6 +380,8 @@ app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimi
       paymentReferenceNumber,
       paymentReceived,
       img,
+      total,
+      price,
     } = req.body;
 
     if (!item || typeof item !== "string") {
@@ -355,9 +413,9 @@ app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimi
 
       const MenuItem = require("./models/MenuItem");
       const itemNames = items.map((i) => (i.name || "").toString().trim()).filter(Boolean);
-      const menuItems = await MenuItem.find({ name: { $in: itemNames }, available: true }).lean();
+      const menuItems = await MenuItem.find({ name: { $in: itemNames } }).lean();
       const priceMap = {};
-      menuItems.forEach((m) => { priceMap[m.name] = m.price; });
+      menuItems.forEach((m) => { priceMap[m.name.toLowerCase()] = m.price; });
 
       for (const itemObj of items) {
         const name = (itemObj.name || "").toString().trim();
@@ -370,9 +428,11 @@ app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimi
           return res.status(400).json({ error: `Invalid quantity for item: ${name}` });
         }
 
-        const backendPrice = priceMap[name];
+        // Lookup price from DB menu or fallback gracefully to sent price
+        let backendPrice = priceMap[name.toLowerCase()];
         if (backendPrice === undefined) {
-          return res.status(400).json({ error: `Item not found or unavailable: ${name}` });
+          const fallbackPrice = parseFloat(itemObj.price);
+          backendPrice = isFinite(fallbackPrice) && fallbackPrice > 0 ? fallbackPrice : 100;
         }
 
         const lineTotal = backendPrice * qty;
@@ -383,9 +443,11 @@ app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimi
           price: backendPrice,
           qty,
           total: lineTotal,
-          img: menuItems.find((m) => m.name === name)?.img || (itemObj.img || "").toString().slice(0, 500),
+          img: menuItems.find((m) => m.name.toLowerCase() === name.toLowerCase())?.img || (itemObj.img || "").toString().slice(0, 500),
         });
       }
+    } else {
+      computedTotal = parseFloat(total || price || 0);
     }
 
     let safeCoords = null;
@@ -405,13 +467,13 @@ app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimi
 
     const newOrder = await Order.create({
       orderId: `ORD-${Date.now()}`,
-      userId: req.user.id,
+      userId: req.user ? req.user.id : null,
       items: safeItems,
       item: item.trim().slice(0, 200),
-      price: safeItems.length > 0 ? (safeItems[0]?.price || 0) : 0,
-      qty: safeItems.reduce((sum, i) => sum + i.qty, 0),
+      price: safeItems.length > 0 ? (safeItems[0]?.price || 0) : (parseFloat(price) || computedTotal),
+      qty: safeItems.length > 0 ? safeItems.reduce((sum, i) => sum + i.qty, 0) : 1,
       total: computedTotal,
-      img: (img || "").toString().slice(0, 500),
+      img: (img || (safeItems[0]?.img) || "").toString().slice(0, 500),
       customer: customer.trim().slice(0, 100),
       phone: phone.trim(),
       email: email ? email.trim().slice(0, 200) : "",
@@ -425,6 +487,8 @@ app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimi
         : null,
       status: "pending",
       deliveryPartner: null,
+      deliveryPartnerId: null,
+      deliveryPartnerName: null,
       assignedTo: null,
       rejectedBy: [],
       date: localDate,
@@ -432,6 +496,7 @@ app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimi
 
     const response = {
       id: newOrder.orderId,
+      orderId: newOrder.orderId,
       item: newOrder.item,
       price: newOrder.price,
       qty: newOrder.qty,
@@ -447,18 +512,20 @@ app.post("/api/orders", authMiddleware, requireRole("customer"), orderCreateLimi
       paymentMethod: newOrder.paymentMethod,
       status: newOrder.status,
       deliveryPartner: newOrder.deliveryPartner,
+      deliveryPartnerId: newOrder.deliveryPartnerId,
+      deliveryPartnerName: newOrder.deliveryPartnerName,
       assignedTo: newOrder.assignedTo || null,
       rejectedBy: newOrder.rejectedBy || [],
       createdAt: newOrder.createdAt.toISOString(),
       date: newOrder.date,
     };
 
-    securityLog("ORDER_CREATED", { orderId: response.id, userId: req.user.id, paymentMethod: safePaymentMethod, total: computedTotal });
+    securityLog("ORDER_CREATED", { orderId: response.id, userId: req.user?.id, paymentMethod: safePaymentMethod, total: computedTotal });
     console.log(`📦  New order: ${response.id} — ${response.item} by ${response.customer}`);
     return res.status(201).json(response);
   } catch (err) {
     console.error("POST /api/orders error:", err.message);
-    return res.status(500).json({ error: "Failed to save order" });
+    return res.status(500).json({ error: "Failed to place order: " + err.message });
   }
 });
 

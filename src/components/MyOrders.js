@@ -73,6 +73,8 @@ export default function MyOrders() {
   // Track which order cards have their items expanded
   const [expandedItems, setExpandedItems] = useState({});
 
+  const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+
   // Auto-load if phone was previously saved
   useEffect(() => {
     const savedPhone = localStorage.getItem("sgs_customer_phone");
@@ -83,13 +85,39 @@ export default function MyOrders() {
     }
   }, []);
 
-  // Refresh orders when orders state changes (cross-tab real-time sync)
+  // Fetch orders from backend and sync with local state when searchedPhone changes
   useEffect(() => {
-    if (searchedPhone) {
-      const filtered = getCustomerOrders(searchedPhone);
-      setCustomerOrders(filtered);
-    }
-  }, [searchedPhone, orders, getCustomerOrders]);
+    if (!searchedPhone) return;
+
+    let isMounted = true;
+    const loadOrders = async () => {
+      // First, get any locally known orders
+      const localFiltered = getCustomerOrders(searchedPhone);
+      if (localFiltered.length > 0 && isMounted) {
+        setCustomerOrders(localFiltered);
+      }
+
+      // Then fetch latest directly from MongoDB Atlas by phone number
+      try {
+        const res = await fetch(`${API_URL}/orders/by-phone/${encodeURIComponent(searchedPhone)}`);
+        if (res.ok) {
+          const remoteOrders = await res.json();
+          if (Array.isArray(remoteOrders) && isMounted) {
+            setCustomerOrders(remoteOrders);
+          }
+        }
+      } catch (err) {
+        console.warn("Could not fetch remote orders by phone:", err.message);
+      }
+    };
+
+    loadOrders();
+    const interval = setInterval(loadOrders, 3000); // live polling for order status changes
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [searchedPhone, orders, getCustomerOrders, API_URL]);
 
   const handleSearch = () => {
     if (!phone.trim() || !/^[6-9]\d{9}$/.test(phone.trim())) return;
@@ -113,18 +141,20 @@ export default function MyOrders() {
     const used = new Set();
 
     customerOrders.forEach((order) => {
-      if (used.has(order.id)) return;
+      const orderIdentifier = order.id || order.orderId;
+      if (used.has(orderIdentifier)) return;
       const batch = [order];
-      used.add(order.id);
+      used.add(orderIdentifier);
 
       customerOrders.forEach((other) => {
-        if (used.has(other.id)) return;
+        const otherIdentifier = other.id || other.orderId;
+        if (used.has(otherIdentifier)) return;
         const timeDiff = Math.abs(
           new Date(order.createdAt).getTime() - new Date(other.createdAt).getTime()
         );
         if (timeDiff < 3000) {
           batch.push(other);
-          used.add(other.id);
+          used.add(otherIdentifier);
         }
       });
 
@@ -137,8 +167,10 @@ export default function MyOrders() {
   const grouped = groupedOrders();
 
   const getCustomerInfo = (batch) => {
-    const first = batch[0];
+    const first = batch[0] || {};
     return {
+      id: first.id || first.orderId,
+      orderId: first.orderId || first.id,
       name: first.customer || "Customer",
       email: first.email || "",
       phone: first.phone || "",
