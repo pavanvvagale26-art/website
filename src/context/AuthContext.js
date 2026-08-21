@@ -84,9 +84,11 @@ export function AuthProvider({ children }) {
     verifySession();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ─── Re-register delivery partner on page load ───
+  // ─── Re-register delivery partner on page load + keepalive every 60s ───
   useEffect(() => {
-    if (user && user.role === "delivery" && user.name && token) {
+    if (!user || user.role !== "delivery" || !user.name || !token) return;
+
+    const register = () => {
       fetch(`${API_URL}/delivery-partners/register`, {
         method: "POST",
         headers: {
@@ -94,8 +96,17 @@ export function AuthProvider({ children }) {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ name: user.name, phone: user.phone || "" }),
-      }).catch(() => { });
-    }
+      }).catch(() => {});
+    };
+
+    // Register immediately on mount / token change
+    register();
+
+    // Keepalive: re-register every 60 seconds so the server's in-memory
+    // partner list is refreshed even after a server restart or cold wake.
+    const keepaliveId = setInterval(register, 60_000);
+
+    return () => clearInterval(keepaliveId);
   }, [user, token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ═══════════════════════════════════════════════════════════════════════════

@@ -171,26 +171,17 @@ let lastAssignedIndex = -1;
 async function getNextAvailablePartner(excludeNames = []) {
   if (activeDeliveryPartners.length === 0) return null;
 
-  const deliveringPartners = await Order.find({
-    status: "out_for_delivery",
-    deliveryPartner: { $ne: null },
-  }).distinct("deliveryPartner");
-
-  const pendingAssignedPartners = await Order.find({
-    status: "out_for_delivery",
-    deliveryPartner: null,
-    assignedTo: { $ne: null },
-  }).distinct("assignedTo");
-
-  const busyPartners = [...new Set([...deliveringPartners, ...pendingAssignedPartners])].filter(Boolean);
+  // Only skip partners who explicitly rejected THIS order (excludeNames).
+  // Partners who are already delivering other orders can still receive new
+  // assignments — delivery partners handle multiple orders in parallel.
   const total = activeDeliveryPartners.length;
 
   for (let i = 0; i < total; i++) {
     const idx = (lastAssignedIndex + 1 + i) % total;
     const partner = activeDeliveryPartners[idx];
 
-    if (excludeNames.includes(partner.name)) continue;
-    if (busyPartners.includes(partner.name)) continue;
+    // Skip partners who rejected this specific order
+    if (excludeNames.map((n) => (n || "").toLowerCase()).includes((partner.name || "").toLowerCase())) continue;
 
     lastAssignedIndex = idx;
     return partner.name;
@@ -206,13 +197,34 @@ app.post(
   requireRole("delivery", "admin"),
   async (req, res) => {
     const { name, phone } = req.body;
-    const safeName = (name || "").toString().trim().slice(0, 100);
-    const safePhone = (phone || "").toString().trim().slice(0, 20);
+    const safeName = (name || req.user?.name || "").toString().trim().slice(0, 100);
+    const safePhone = (phone || req.user?.phone || "").toString().trim().slice(0, 20);
+    const partnerId = req.user?.id ? req.user.id.toString() : null;
 
     if (!safeName) return res.status(400).json({ error: "name is required" });
 
-    activeDeliveryPartners = activeDeliveryPartners.filter((p) => p.name !== safeName);
-    activeDeliveryPartners.push({ name: safeName, phone: safePhone, registeredAt: Date.now() });
+    // Remove any previous registration for this partner name or user ID
+    activeDeliveryPartners = activeDeliveryPartners.filter(
+      (p) => p.name !== safeName && (!partnerId || p.partnerId !== partnerId)
+    );
+    activeDeliveryPartners.push({
+      name: safeName,
+      phone: safePhone,
+      partnerId: partnerId || null,
+      registeredAt: Date.now(),
+    });
+
+    // Update the partner's MongoDB User record with the exact name and phone entered for this login session
+    try {
+      const User = require("./models/User");
+      if (partnerId) {
+        const userUpdate = { name: safeName, phone: safePhone };
+        await User.findByIdAndUpdate(partnerId, { $set: userUpdate });
+        console.log(`👤 Delivery partner session updated in MongoDB: ${safeName} (${safePhone}) for slot ${partnerId}`);
+      }
+    } catch (err) {
+      console.warn("Could not update delivery user profile:", err.message);
+    }
 
     console.log(`🟢  Delivery partner registered: ${safeName} (${activeDeliveryPartners.length} active)`);
 
@@ -247,12 +259,50 @@ app.post(
   "/api/delivery-partners/unregister",
   authMiddleware,
   requireRole("delivery", "admin"),
-  (req, res) => {
-    const { name } = req.body;
-    const safeName = (name || "").toString().trim().slice(0, 100);
-    activeDeliveryPartners = activeDeliveryPartners.filter((p) => p.name !== safeName);
-    console.log(`🔴  Delivery partner unregistered: ${safeName} (${activeDeliveryPartners.length} active)`);
-    return res.json({ success: true });
+  async (req, res) => {
+    try {
+      const { name } = req.body;
+      const safeName = (name || req.user?.name || "").toString().trim().slice(0, 100);
+      const partnerId = req.user?.id ? req.user.id.toString() : null;
+
+      activeDeliveryPartners = activeDeliveryPartners.filter(
+        (p) => p.name !== safeName && (!partnerId || p.partnerId !== partnerId)
+      );
+      console.log(`🔴  Delivery partner unregistered: ${safeName} (${activeDeliveryPartners.length} active)`);
+
+      // Clear session details on this delivery user slot in MongoDB to prevent stale details
+      const User = require("./models/User");
+      if (partnerId) {
+        await User.findByIdAndUpdate(partnerId, {
+          $set: { phone: "" },
+        });
+      }
+
+      // If this partner had pending unaccepted assigned orders, reassign them to next available partner
+      if (safeName) {
+        const pendingAssigned = await Order.find({
+          status: "out_for_delivery",
+          assignedTo: safeName,
+          deliveryPartner: null,
+        });
+        for (const ord of pendingAssigned) {
+          const rejectedList = [...(ord.rejectedBy || []), safeName];
+          const nextPartner = await getNextAvailablePartner(rejectedList);
+          await Order.findOneAndUpdate(
+            { orderId: ord.orderId },
+            { $set: { assignedTo: nextPartner || null }, $addToSet: { rejectedBy: safeName } }
+          );
+          if (nextPartner) {
+            console.log(`🔄 Reassigned order ${ord.orderId} from logged out ${safeName} → ${nextPartner}`);
+          }
+        }
+      }
+
+      return res.json({ success: true });
+    } catch (err) {
+      console.error("Unregister error:", err.message);
+      return res.status(500).json({ error: "Failed to unregister" });
+    }
   }
 );
 
@@ -295,17 +345,23 @@ async function enrichOrdersWithPartnerDetails(orders) {
 
   return orders.map((o) => {
     const { _id, orderId, __v, ...rest } = o;
-    const partnerName = rest.deliveryPartnerName || rest.deliveryPartner || rest.assignedTo || null;
+    // Only accepted orders have deliveryPartner / deliveryPartnerName
+    // DO NOT fall back to assignedTo, as assignedTo means awaiting accept/reject response
+    let partnerName = rest.deliveryPartnerName || rest.deliveryPartner || null;
     let partnerPhone = rest.deliveryPartnerPhone || null;
 
-    if (!partnerPhone && rest.deliveryPartnerId && userMapById[rest.deliveryPartnerId.toString()]) {
-      partnerPhone = userMapById[rest.deliveryPartnerId.toString()].phone;
-    }
-    if (!partnerPhone && partnerName && userMapByName[partnerName.trim().toLowerCase()]) {
-      partnerPhone = userMapByName[partnerName.trim().toLowerCase()].phone;
-    }
-    if (!partnerPhone && partnerName && partnerName.toLowerCase().includes("pavan")) {
-      partnerPhone = "8431656808";
+    // For active/in-progress deliveries, keep the partner name and phone in sync with the current active user slot
+    if (rest.deliveryPartnerId && userMapById[rest.deliveryPartnerId.toString()]) {
+      const activeUser = userMapById[rest.deliveryPartnerId.toString()];
+      if (rest.status === "out_for_delivery") {
+        if (activeUser.name) partnerName = activeUser.name;
+        if (activeUser.phone) partnerPhone = activeUser.phone;
+      } else {
+        if (!partnerPhone && activeUser.phone) partnerPhone = activeUser.phone;
+      }
+    } else if (partnerName && userMapByName[partnerName.trim().toLowerCase()]) {
+      const activeUser = userMapByName[partnerName.trim().toLowerCase()];
+      if (!partnerPhone && activeUser.phone) partnerPhone = activeUser.phone;
     }
 
     return {
@@ -315,6 +371,7 @@ async function enrichOrdersWithPartnerDetails(orders) {
       deliveryPartner: partnerName,
       deliveryPartnerName: partnerName,
       deliveryPartnerPhone: partnerPhone,
+      assignedTo: rest.assignedTo || null,
     };
   });
 }
@@ -353,21 +410,29 @@ app.get("/api/orders/my", authMiddleware, async (req, res) => {
       query = { $or: queryList };
     } else if (role === "delivery") {
       const partnerName = req.query.partnerName || name || "";
-      const queryList = [
-        { status: "out_for_delivery" },
-        { status: "delivered" },
-        { status: "preparing" },
-        { status: "accepted" },
-      ];
+      // Only return orders that belong to THIS delivery partner:
+      //   - Orders they accepted (deliveryPartner / deliveryPartnerId match)
+      //   - Orders currently assigned to them pending accept/reject (assignedTo match)
+      //   - Orders with out_for_delivery status that have no partner yet (unassigned pool visible to all)
+      //   - Their delivered orders for history
+      const partnerConditions = [];
       if (partnerName) {
-        queryList.push(
+        partnerConditions.push(
           { deliveryPartner: partnerName },
           { deliveryPartnerName: partnerName },
-          { assignedTo: partnerName },
-          { deliveryPartnerId: id }
+          { assignedTo: partnerName }
         );
       }
-      query = { $or: queryList };
+      if (id) {
+        partnerConditions.push({ deliveryPartnerId: id });
+      }
+      // Unassigned out_for_delivery orders (no partner yet, no assignedTo) visible to all DPs
+      partnerConditions.push({
+        status: "out_for_delivery",
+        deliveryPartner: null,
+        assignedTo: null,
+      });
+      query = { $or: partnerConditions };
     } else {
       return res.status(403).json({ error: "Access denied." });
     }
@@ -624,10 +689,10 @@ app.post(
 
 // ── PATCH /api/orders/:id ─────────────────────────────────────────────────────
 const ADMIN_ALLOWED_FIELDS = new Set([
-  "status", "deliveryPartner", "assignedTo", "codPaymentReceived", "codCollectionMethod",
+  "status", "deliveryPartner", "deliveryPartnerName", "deliveryPartnerPhone", "assignedTo", "codPaymentReceived", "codCollectionMethod",
 ]);
 const DELIVERY_ALLOWED_FIELDS = new Set([
-  "deliveryPartner", "assignedTo", "status", "codPaymentReceived", "codCollectionMethod",
+  "deliveryPartner", "deliveryPartnerName", "deliveryPartnerPhone", "assignedTo", "status", "codPaymentReceived", "codCollectionMethod",
 ]);
 const VALID_STATUSES = new Set([
   "pending", "accepted", "preparing", "out_for_delivery", "delivered", "cancelled",
@@ -679,13 +744,18 @@ app.patch(
         return res.status(400).json({ error: "Invalid status value" });
       }
 
-      // When delivery partner accepts an order, link their authenticated MongoDB user id, name, and phone from JWT
+      // When delivery partner accepts an order, link their authenticated MongoDB user id, name, and phone
       if (req.user.role === "delivery") {
         if (updates.deliveryPartner || updates.status === "out_for_delivery") {
+          const User = require("./models/User");
+          const dbUser = await User.findById(req.user.id).lean().catch(() => null);
+          const partnerName = (req.body.deliveryPartner || dbUser?.name || req.user.name || "Pavan Vagale").toString().trim();
+          const partnerPhone = req.body.deliveryPartnerPhone || dbUser?.phone || req.user.phone || (partnerName.toLowerCase().includes("pavan") ? "8431656808" : null);
+
           updates.deliveryPartnerId = req.user.id;
-          updates.deliveryPartnerName = req.user.name;
-          updates.deliveryPartner = req.user.name;
-          updates.deliveryPartnerPhone = req.user.phone || null;
+          updates.deliveryPartnerName = partnerName;
+          updates.deliveryPartner = partnerName;
+          updates.deliveryPartnerPhone = partnerPhone;
           updates.assignedTo = null;
         }
       }
@@ -822,14 +892,23 @@ app.get("/api/orders/:orderId/tracking", async (req, res) => {
       return res.status(404).json({ error: "Order not found" });
     }
 
+    let partnerName = order.deliveryPartnerName || order.deliveryPartner || null;
     let partnerPhone = order.deliveryPartnerPhone || null;
-    if (!partnerPhone && (order.deliveryPartnerId || order.deliveryPartnerName || order.deliveryPartner)) {
+
+    if (order.deliveryPartnerId) {
+      const User = require("./models/User");
+      const dp = await User.findById(order.deliveryPartnerId).select("name phone").lean();
+      if (dp) {
+        if (order.status === "out_for_delivery" && dp.name) partnerName = dp.name;
+        if (dp.phone) partnerPhone = dp.phone;
+      }
+    } else if (!partnerPhone && partnerName) {
       const User = require("./models/User");
       const dp = await User.findOne({
         $or: [
           ...(mongoose.isValidObjectId(order.deliveryPartnerId) ? [{ _id: order.deliveryPartnerId }] : []),
-          { name: order.deliveryPartnerName || order.deliveryPartner },
-          { username: order.deliveryPartnerName || order.deliveryPartner },
+          { name: partnerName },
+          { username: partnerName },
         ],
       }).select("phone name").lean();
       if (dp && dp.phone) {
@@ -848,8 +927,8 @@ app.get("/api/orders/:orderId/tracking", async (req, res) => {
       },
       deliveryPartner: {
         id: order.deliveryPartnerId || null,
-        name: order.deliveryPartnerName || order.deliveryPartner || null,
-        phone: partnerPhone || null,
+        name: partnerName,
+        phone: partnerPhone,
         latitude: order.deliveryLocation?.latitude ?? null,
         longitude: order.deliveryLocation?.longitude ?? null,
         lastUpdated: order.deliveryLocation?.updatedAt ?? null,

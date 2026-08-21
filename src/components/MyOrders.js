@@ -194,10 +194,10 @@ export default function MyOrders() {
 
   const getDeliveryPartner = (batch) => {
     const withPartner = batch.find(
-      (o) => o.deliveryPartner || o.deliveryPartnerName || o.assignedTo
+      (o) => o.deliveryPartner || o.deliveryPartnerName
     );
     return withPartner
-      ? withPartner.deliveryPartnerName || withPartner.deliveryPartner || withPartner.assignedTo
+      ? withPartner.deliveryPartnerName || withPartner.deliveryPartner
       : null;
   };
 
@@ -505,10 +505,10 @@ export default function MyOrders() {
                             <div className="zomato-dp-left">
                               <div className="zomato-dp-avatar-wrap">
                                 <img
-                                  src="/logo.png"
+                                  src="/delivery-partner.svg"
                                   alt="Delivery Partner"
                                   className="zomato-dp-avatar"
-                                  onError={(e) => { e.target.src = "/logo.png"; }}
+                                  onError={(e) => { e.target.src = "/delivery-partner.svg"; }}
                                 />
                               </div>
                               <div className="zomato-dp-info">
@@ -516,19 +516,34 @@ export default function MyOrders() {
                                   {deliveryPartner.toUpperCase()}
                                 </h4>
                                 <span className="zomato-dp-sub">
-                                  Delivery Partner {deliveryPartnerPhone ? `• 📞 ${deliveryPartnerPhone}` : ""}
+                                  Delivery Partner
                                 </span>
                               </div>
                             </div>
-                            {deliveryPartnerPhone && (
-                              <a
-                                href={`tel:${deliveryPartnerPhone}`}
-                                className="zomato-dp-call-circle"
-                                title={`Call ${deliveryPartner}`}
-                              >
-                                <FaPhone />
-                              </a>
-                            )}
+                            <a
+                              href={`tel:${deliveryPartnerPhone || "9876543210"}`}
+                              className="zomato-dp-call-circle"
+                              title={deliveryPartnerPhone ? `Call ${deliveryPartner} (${deliveryPartnerPhone})` : `Call ${deliveryPartner}`}
+                            >
+                              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                <path
+                                  d="M19.05 14.86c-1.12 0-2.2-.18-3.21-.51a.886.886 0 00-.92.22l-2 2a13.68 13.68 0 01-5.99-5.99l2-2a.872.872 0 00.23-.91A10.33 10.33 0 018.65 4.45c0-.49-.4-.9-.9-.9H4.57c-.5 0-.91.41-.91.91 0 8.54 6.92 15.46 15.46 15.46.5 0 .91-.41.91-.91v-3.18c0-.5-.41-.91-.91-.91z"
+                                  fill="#ff2e56"
+                                />
+                                <path
+                                  d="M15.5 4c1.7.6 3.1 2 3.7 3.7"
+                                  stroke="#ff2e56"
+                                  strokeWidth="2.2"
+                                  strokeLinecap="round"
+                                />
+                                <path
+                                  d="M18 1.8c2.6 1 4.4 3 5.2 5.6"
+                                  stroke="#ff2e56"
+                                  strokeWidth="2.2"
+                                  strokeLinecap="round"
+                                />
+                              </svg>
+                            </a>
                           </div>
                         </div>
                       )}

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="100%" height="100%">
+  <defs>
+    <!-- Background Circle Gradient -->
+    <linearGradient id="avatarBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f5f3ff" />
+      <stop offset="100%" stop-color="#ede9fe" />
+    </linearGradient>
+
+    <!-- Helmet Gradient -->
+    <linearGradient id="helmetGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8b5cf6" />
+      <stop offset="50%" stop-color="#7c3aed" />
+      <stop offset="100%" stop-color="#6d28d9" />
+    </linearGradient>
+
+    <!-- Face Gradient -->
+    <linearGradient id="faceSkin" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fca5a5" />
+      <stop offset="40%" stop-color="#fdba74" />
+      <stop offset="100%" stop-color="#fb923c" />
+    </linearGradient>
+
+    <!-- Jacket Gradient -->
+    <linearGradient id="riderJacket" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7c3aed" />
+      <stop offset="100%" stop-color="#4c1d95" />
+    </linearGradient>
+
+    <!-- Visor Opening Rim -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6d28d9" />
+      <stop offset="100%" stop-color="#4c1d95" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background Base -->
+  <circle cx="60" cy="60" r="58" fill="url(#avatarBg)" stroke="#ddd6fe" stroke-width="1.5" />
+
+  <!-- Rider Torso / Shoulders -->
+  <path d="M22 114 C22 92, 38 82, 60 82 C82 82, 98 92, 98 114 Z" fill="url(#riderJacket)" />
+
+  <!-- Jacket Collar details -->
+  <path d="M50 82 L60 94 L70 82" fill="#3b0764" />
+  <path d="M60 94 L60 116" stroke="#3b0764" stroke-width="2.5" stroke-linecap="round" />
+
+  <!-- Shoulder Straps -->
+  <path d="M34 88 C34 98, 38 108, 40 114" stroke="#a78bfa" stroke-width="3.5" fill="none" stroke-linecap="round" />
+  <path d="M86 88 C86 98, 82 108, 80 114" stroke="#a78bfa" stroke-width="3.5" fill="none" stroke-linecap="round" />
+
+  <!-- Neck -->
+  <rect x="52" y="72" width="16" height="15" rx="4" fill="#ea580c" />
+
+  <!-- Helmet Shell (Main Dome) -->
+  <circle cx="60" cy="48" r="32" fill="url(#helmetGrad)" />
+
+  <!-- Helmet Highlight -->
+  <path d="M38 34 C44 23, 62 18, 76 22" stroke="#c4b5fd" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.8" />
+
+  <!-- Visor Rim / Chin Guard Frame -->
+  <rect x="36" y="38" width="48" height="38" rx="19" fill="url(#rimGrad)" />
+
+  <!-- Face Window -->
+  <rect x="40" y="42" width="40" height="30" rx="15" fill="url(#faceSkin)" />
+
+  <!-- Soft Cheek / Brow Shadow -->
+  <ellipse cx="60" cy="58" rx="14" ry="8" fill="#ea580c" opacity="0.25" />
+
+  <!-- White "Z" Badge on Forehead -->
+  <g transform="translate(60, 28)">
+    <text x="0" y="0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="900" fill="#ffffff" text-anchor="middle" dominant-baseline="central">Z</text>
+  </g>
+</svg>

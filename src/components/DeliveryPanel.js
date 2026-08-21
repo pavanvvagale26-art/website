@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef, useState, useMemo } from "react";
+import React, { useContext, useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { AuthContext } from "../context/AuthContext";
 import { OrderContext } from "../context/OrderContext";
 import { useNavigate } from "react-router-dom";
@@ -8,9 +8,9 @@ import {
   FaMotorcycle, FaCheckCircle, FaBox, FaTruck,
   FaExternalLinkAlt, FaDirections, FaPhone, FaCommentAlt,
   FaSatelliteDish, FaMoneyBillWave, FaQrcode, FaMobileAlt,
-  FaUser, FaBell, FaVolumeMute
+  FaUser, FaBell, FaVolumeMute, FaLock
 } from "react-icons/fa";
-import { stopNotificationSound, primeAudio } from "../utils/notificationSound";
+import { stopNotificationSound, primeAudio, requestNotificationPermission } from "../utils/notificationSound";
 import "../App.css";
 
 // ——— UPI CONFIG (same as customer checkout) ———
@@ -62,10 +62,46 @@ export default function DeliveryPanel() {
   const [lastLocation, setLastLocation] = useState(null);
   const [showQrFor, setShowQrFor] = useState(null); // orderId for which QR is open
   const [refreshing, setRefreshing] = useState(false);
+  const [notifPermission, setNotifPermission] = useState(
+    typeof window !== "undefined" && "Notification" in window
+      ? Notification.permission
+      : "granted"
+  );
   const watchIdRef = useRef(null);
   const lastSentTimeRef = useRef(0);
 
   const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+
+  // Detect if running on HTTP (geolocation blocked on mobile without HTTPS)
+  const isHttp = typeof window !== "undefined" && window.location.protocol === "http:" && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1";
+
+  const handleRequestNotification = useCallback(async () => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      const result = await Notification.requestPermission();
+      setNotifPermission(result);
+    }
+  }, []);
+
+  const handleRequestLocation = useCallback(() => {
+    if (!("geolocation" in navigator)) {
+      setLocationError("Geolocation is not supported by your device or browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      () => {
+        setLocationError("");
+        setLocationActive(true);
+      },
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationError("Location permission denied. Please allow location access in your browser/device settings, then refresh.");
+        } else {
+          setLocationError("Could not get location: " + err.message);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }, []);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -75,8 +111,13 @@ export default function DeliveryPanel() {
 
   useEffect(() => {
     primeAudio();
+    requestNotificationPermission();
     if (!user || user.role !== "delivery") {
       navigate("/");
+    }
+    // Update notification permission state on mount
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotifPermission(Notification.permission);
     }
   }, [user, navigate]);
 
@@ -239,12 +280,44 @@ export default function DeliveryPanel() {
         </div>
       )}
 
+      {/* HTTPS warning for mobile geolocation */}
+      {isHttp && (
+        <div className="delivery-gps-warning-banner" style={{ background: "#fff7ed", borderLeft: "4px solid #f59e0b", padding: "12px 16px", margin: "10px 16px", borderRadius: "8px", color: "#92400e", display: "flex", alignItems: "center", gap: "10px" }}>
+          <FaLock style={{ flexShrink: 0 }} />
+          <div>
+            <strong>⚠️ HTTPS Required on Mobile:</strong> Live GPS tracking requires a secure (HTTPS) connection on mobile browsers. Please use the HTTPS URL for full functionality.
+          </div>
+        </div>
+      )}
+
+      {/* Notification permission prompt */}
+      {notifPermission !== "granted" && (
+        <div className="delivery-gps-warning-banner" style={{ background: "#eff6ff", borderLeft: "4px solid #3b82f6", padding: "12px 16px", margin: "10px 16px", borderRadius: "8px", color: "#1e40af", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <FaBell />
+            <span><strong>Enable Notifications</strong> to receive new delivery alerts even when you are on another app or website.</span>
+          </div>
+          <button
+            onClick={handleRequestNotification}
+            style={{ flexShrink: 0, background: "#3b82f6", color: "#fff", border: "none", borderRadius: "8px", padding: "8px 14px", fontWeight: 700, cursor: "pointer", fontSize: "0.85rem" }}
+          >
+            Enable
+          </button>
+        </div>
+      )}
+
       {/* GPS Location Warning / Live Banner */}
       {locationError && (
-        <div className="delivery-gps-warning-banner" style={{ background: "#fef2f2", borderLeft: "4px solid #ef4444", padding: "12px 16px", margin: "10px 16px", borderRadius: "8px", color: "#991b1b", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div>
+        <div className="delivery-gps-warning-banner" style={{ background: "#fef2f2", borderLeft: "4px solid #ef4444", padding: "12px 16px", margin: "10px 16px", borderRadius: "8px", color: "#991b1b" }}>
+          <div style={{ marginBottom: "8px" }}>
             <strong>📍 GPS Warning:</strong> {locationError}
           </div>
+          <button
+            onClick={handleRequestLocation}
+            style={{ background: "#ef4444", color: "#fff", border: "none", borderRadius: "8px", padding: "8px 16px", fontWeight: 700, cursor: "pointer", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: "6px" }}
+          >
+            <FaMapMarkerAlt /> Enable Location Access
+          </button>
         </div>
       )}
 
@@ -425,7 +498,7 @@ export default function DeliveryPanel() {
                   <div className="d-order-actions">
                     <button
                       className="d-accept-btn"
-                      onClick={() => acceptDelivery(order.id, user.name)}
+                      onClick={() => acceptDelivery(order.id, user.name, user.phone)}
                     >
                       <FaCheck /> Accept
                     </button>

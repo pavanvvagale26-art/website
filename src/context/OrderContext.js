@@ -214,16 +214,19 @@ export function OrderProvider({ children }) {
   }, [addToast, authHeaders]);
 
   // ── Accept delivery ─────────────────────────────────────────────────────────────
-  const acceptDelivery = useCallback(async (orderId, partnerName) => {
+  const acceptDelivery = useCallback(async (orderId, partnerName, partnerPhone) => {
     stopNotificationSound();
+    const nameToUse = (partnerName || user?.name || "Delivery Partner").trim();
+    const phoneToUse = (partnerPhone || user?.phone || "").trim() || null;
     const partnerId = user?.id || user?._id || null;
     setOrders((prev) =>
       prev.map((o) =>
         o.id === orderId
           ? {
               ...o,
-              deliveryPartner: partnerName,
-              deliveryPartnerName: partnerName,
+              deliveryPartner: nameToUse,
+              deliveryPartnerName: nameToUse,
+              deliveryPartnerPhone: phoneToUse,
               deliveryPartnerId: partnerId,
               assignedTo: null,
               status: "out_for_delivery",
@@ -235,7 +238,13 @@ export function OrderProvider({ children }) {
       const res = await fetch(`${API_URL}/orders/${orderId}`, {
         method: "PATCH",
         headers: authHeaders(),
-        body: JSON.stringify({ deliveryPartner: partnerName, assignedTo: null, status: "out_for_delivery" }),
+        body: JSON.stringify({
+          deliveryPartner: nameToUse,
+          deliveryPartnerName: nameToUse,
+          deliveryPartnerPhone: phoneToUse,
+          assignedTo: null,
+          status: "out_for_delivery"
+        }),
       });
       if (res.ok) {
         const updated = await res.json();
@@ -360,6 +369,12 @@ export function OrderProvider({ children }) {
       // Check if rejected by this user
       const rejectedList = (o.rejectedBy || []).map((n) => (n || "").trim().toLowerCase());
       if (myName && rejectedList.includes(myName)) return false;
+
+      // If assigned specifically to another partner, do not ring for this partner
+      if (o.assignedTo) {
+        const assignedName = o.assignedTo.trim().toLowerCase();
+        if (myName && assignedName !== myName) return false;
+      }
 
       // Check if silenced by user in current session
       if (acknowledgedOrderIds.includes(o.id)) return false;

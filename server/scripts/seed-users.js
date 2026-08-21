@@ -32,27 +32,31 @@ const DEFAULT_USERS = [
   },
   // ── Delivery Partner Accounts ──
   {
-    name: "Delivery Partner 1",
+    name: "Pavan Vagale",
     email: "delivery1@sgs.com",
     role: "delivery",
+    phone: "8431656808",
     password: "delivery123",
   },
   {
-    name: "Delivery Partner 2",
+    name: "Ramesh Kumar",
     email: "delivery2@sgs.com",
     role: "delivery",
+    phone: "9845123456",
     password: "delivery123",
   },
   {
-    name: "Delivery Partner 3",
+    name: "Suresh Rao",
     email: "delivery3@sgs.com",
     role: "delivery",
+    phone: "9886234567",
     password: "delivery123",
   },
   {
-    name: "Delivery Partner 4",
+    name: "Mahesh Patil",
     email: "delivery4@sgs.com",
     role: "delivery",
+    phone: "9900345678",
     password: "delivery123",
   },
 ];
@@ -71,10 +75,19 @@ async function seedUsers() {
 
     if (existing) {
       existingCount++;
-      // If the existing user is missing role or passwordHash, ensure it is set
       let modified = false;
       if (existing.role !== account.role) {
         existing.role = account.role;
+        modified = true;
+      }
+      // Replace generic "Delivery Partner 1/2/3/4" names with real names
+      if (existing.name && existing.name.startsWith("Delivery Partner")) {
+        existing.name = account.name;
+        if (account.phone) existing.phone = account.phone;
+        modified = true;
+      }
+      if (!existing.phone && account.phone) {
+        existing.phone = account.phone;
         modified = true;
       }
       if (!existing.passwordHash && !existing.password) {
@@ -84,9 +97,9 @@ async function seedUsers() {
       }
       if (modified) {
         await existing.save();
-        console.log(`  🔄  Updated account config: ${normalizedEmail} (${account.role})`);
+        console.log(`  🔄  Updated account config: ${normalizedEmail} (${existing.name})`);
       } else {
-        console.log(`  ⏭️  Account exists: ${normalizedEmail} (${existing.role})`);
+        console.log(`  ⏭️  Account exists: ${normalizedEmail} (${existing.name})`);
       }
     } else {
       const salt = await bcrypt.genSalt(12);
@@ -95,12 +108,13 @@ async function seedUsers() {
       await User.create({
         name: account.name,
         email: normalizedEmail,
+        phone: account.phone || "",
         passwordHash,
         role: account.role,
         provider: "local",
       });
       createdCount++;
-      console.log(`  ✅  Created account: ${normalizedEmail} (${account.role})`);
+      console.log(`  ✅  Created account: ${normalizedEmail} (${account.name})`);
     }
   }
 
