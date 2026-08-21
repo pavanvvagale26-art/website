@@ -360,7 +360,7 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
       scooterMarkerRef.current = new google.maps.Marker({
         position: dpPos,
         map,
-        title: deliveryPartner || "Delivery Partner",
+        title: dpInfo.name || deliveryPartner || "Delivery Partner",
         icon: {
           url: `data:image/svg+xml;charset=UTF-8,${SCOOTER_SVG}`,
           scaledSize: new google.maps.Size(58, 58),
@@ -372,7 +372,7 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
 
       const iw = new google.maps.InfoWindow({
         content: `<div style="font-family:Inter,sans-serif;padding:8px 14px;color:#1e293b;border-radius:10px;font-weight:800;font-size:13px;border-left:4px solid #7c3aed;min-width:150px">
-          🛵 <strong>${deliveryPartner || "Delivery Partner"}</strong><br/>
+          🛵 <strong>${dpInfo.name || deliveryPartner || "Delivery Partner"}</strong><br/>
           <span style="font-size:11px;color:#7c3aed;font-weight:700">🟢 GPS Live Location</span>
         </div>`,
       });
@@ -423,7 +423,7 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
     return () => {
       if (routeFetchTimerRef.current) clearTimeout(routeFetchTimerRef.current);
     };
-  }, [dpLocation, mapReady, custLat, custLng, hasCustCoords, deliveryPartner]);
+  }, [dpLocation, mapReady, custLat, custLng, hasCustCoords, deliveryPartner, dpInfo.name]);
 
   // Google Maps nav URL
   const originLat = dpLocation ? dpLocation.lat : RESTAURANT_COORDS.lat;
@@ -485,13 +485,71 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
               className={`gmap-legend-dot ${isLive ? "gmap-legend-pulse" : ""}`}
               style={{ background: "#7c3aed" }}
             ></span>
-            <span>{isLive ? "Partner (Live)" : "Partner"}</span>
+            <span>{isLive ? `${dpInfo.name || "Partner"} (Live)` : (dpInfo.name || "Partner")}</span>
           </div>
           <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer" className="gmap-open-btn">
             <FaExternalLinkAlt />
             <span>Open in Maps</span>
           </a>
         </div>
+
+        {/* ─── Delivery Partner Info Row with FaPhone ─── */}
+        {(dpInfo.name || dpInfo.phone) && (
+          <div className="track-dp-card-strip" style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "10px 16px",
+            background: "#faf5ff",
+            borderBottom: "1px solid #f3e8ff",
+            fontSize: "14px"
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <div style={{
+                width: "32px",
+                height: "32px",
+                borderRadius: "50%",
+                background: "#7c3aed",
+                color: "#fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "14px"
+              }}>
+                <FaMotorcycle />
+              </div>
+              <div>
+                <strong style={{ color: "#1e293b", display: "block", fontSize: "14px", lineHeight: "1.2" }}>
+                  {dpInfo.name || deliveryPartner || "Delivery Partner"}
+                </strong>
+                <span style={{ fontSize: "12px", color: "#64748b" }}>
+                  Delivery Partner {isLive ? "• Live Location" : ""}
+                </span>
+              </div>
+            </div>
+            {dpInfo.phone && (
+              <a
+                href={`tel:${dpInfo.phone}`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "6px 14px",
+                  background: "#7c3aed",
+                  color: "#fff",
+                  borderRadius: "20px",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  textDecoration: "none"
+                }}
+                title={`Call ${dpInfo.name || "Delivery Partner"}`}
+              >
+                <FaPhone style={{ fontSize: "11px" }} />
+                <span>Call</span>
+              </a>
+            )}
+          </div>
+        )}
 
         <div className="gmap-canvas-container">
           {mapError ? (
