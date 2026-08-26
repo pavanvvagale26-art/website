@@ -24,6 +24,8 @@ export default function AdminPanel() {
     activeDeliveryPartners,
     adminPendingOrders,
     silenceNotification,
+    cancelledAlertOrders,
+    acknowledgeCancelAlert,
   } = useContext(OrderContext);
   const { gallery, addImage, removeImage } = useContext(GalleryContext);
   const navigate = useNavigate();
@@ -376,6 +378,42 @@ export default function AdminPanel() {
                 title="Silence Sound"
               >
                 <FaVolumeMute /> Stop Ringing
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── CUSTOMER CANCELLATION ALERT BANNER ── */}
+        {cancelledAlertOrders && cancelledAlertOrders.length > 0 && (
+          <div className="admin-cancel-alert-banner">
+            <div className="alert-banner-left">
+              <span className="alert-cancel-pulse"><FaTimes /></span>
+              <div className="alert-banner-text">
+                <strong>⚠️ Order Cancelled by Customer! ({cancelledAlertOrders.length})</strong>
+                <p>
+                  {cancelledAlertOrders.map((o) => (
+                    <span key={o.id} className="cancel-alert-order-id">{o.id} — {o.customer || "Customer"}</span>
+                  ))}
+                </p>
+              </div>
+            </div>
+            <div className="alert-banner-actions">
+              {activeTab !== "orders" && (
+                <button
+                  type="button"
+                  className="alert-action-btn alert-view-btn"
+                  onClick={() => setActiveTab("orders")}
+                >
+                  <FaClipboardList /> View Orders
+                </button>
+              )}
+              <button
+                type="button"
+                className="alert-action-btn alert-dismiss-btn"
+                onClick={() => acknowledgeCancelAlert(cancelledAlertOrders.map((o) => o.id))}
+                title="Dismiss Alert"
+              >
+                <FaVolumeMute /> Dismiss & Stop Sound
               </button>
             </div>
           </div>

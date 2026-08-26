@@ -1,6 +1,6 @@
 import React, { createContext, useState, useEffect, useCallback, useMemo, useContext } from "react";
 import { AuthContext } from "./AuthContext";
-import { startNotificationSound, stopNotificationSound } from "../utils/notificationSound";
+import { startNotificationSound, stopNotificationSound, startCancellationSound, stopCancellationSound } from "../utils/notificationSound";
 
 export const OrderContext = createContext();
 
@@ -20,6 +20,11 @@ export function OrderProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [serverOnline, setServerOnline] = useState(true);
   const [activeDeliveryPartners, setActiveDeliveryPartners] = useState([]);
+
+  // Track orders that were just cancelled (for alert banners)
+  const [cancelledAlertOrders, setCancelledAlertOrders] = useState([]);
+  const [acknowledgedCancelIds, setAcknowledgedCancelIds] = useState([]);
+  const prevOrdersRef = React.useRef([]);
 
   // Access token from AuthContext for authenticated requests
   const { token, user } = useContext(AuthContext);
@@ -188,8 +193,13 @@ export function OrderProvider({ children }) {
       prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
     );
     try {
-      const res = await fetch(`${API_URL}/orders/${orderId}`, {
-        method: "PATCH",
+      const isCancel = newStatus === "cancelled";
+      const endpoint = isCancel
+        ? `${API_URL}/orders/${orderId}/cancel`
+        : `${API_URL}/orders/${orderId}`;
+      const method = isCancel ? "POST" : "PATCH";
+      const res = await fetch(endpoint, {
+        method,
         headers: authHeaders(),
         body: JSON.stringify({ status: newStatus }),
       });
@@ -212,6 +222,33 @@ export function OrderProvider({ children }) {
     const toastType = newStatus === "cancelled" ? "error" : "success";
     addToast(statusLabels[newStatus] || `Status: ${newStatus}`, toastType);
   }, [addToast, authHeaders]);
+
+  // ── Cancel order (customer/guest/admin action) ──────────────────────────────
+  const cancelOrder = useCallback(async (orderId, phone) => {
+    stopNotificationSound();
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, status: "cancelled" } : o))
+    );
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const res = await fetch(`${API_URL}/orders/${orderId}/cancel`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ phone }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setOrders((prev) =>
+          prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o))
+        );
+      }
+    } catch (err) {
+      console.error("cancelOrder error:", err.message);
+    }
+    addToast("Order Cancelled", "error");
+  }, [addToast, token]);
 
   // ── Accept delivery ─────────────────────────────────────────────────────────────
   const acceptDelivery = useCallback(async (orderId, partnerName, partnerPhone) => {
@@ -333,6 +370,73 @@ export function OrderProvider({ children }) {
   // ── Derived data ────────────────────────────────────────────────────────────
   const [acknowledgedOrderIds, setAcknowledgedOrderIds] = useState([]);
 
+  // ── Detect newly-cancelled orders and ring cancel sound ─────────────────────
+  useEffect(() => {
+    if (!user || !token) return;
+
+    const prev = prevOrdersRef.current;
+    if (!prev || prev.length === 0) {
+      prevOrdersRef.current = orders;
+      return;
+    }
+
+    // Find orders that just flipped to 'cancelled'
+    const newlyCancelled = orders.filter((o) => {
+      if (o.status !== "cancelled") return false;
+      const prevOrder = prev.find((p) => p.id === o.id);
+      // Was NOT cancelled before, IS cancelled now
+      return prevOrder && prevOrder.status !== "cancelled";
+    });
+
+    if (newlyCancelled.length > 0) {
+      // For admin: always alert
+      // For delivery: only alert if this partner had accepted the order
+      const relevantCancels = newlyCancelled.filter((o) => {
+        if (user.role === "admin") return true;
+        if (user.role === "delivery") {
+          const myName = (user.name || "").trim().toLowerCase();
+          const myId = (user.id || user._id || "").toString();
+          const partnerName = (o.deliveryPartner || o.deliveryPartnerName || "").trim().toLowerCase();
+          const partnerId = (o.deliveryPartnerId || "").toString();
+          return partnerName === myName || (myId && partnerId === myId);
+        }
+        return false;
+      });
+
+      if (relevantCancels.length > 0) {
+        const notAcknowledged = relevantCancels.filter(
+          (o) => !acknowledgedCancelIds.includes(o.id)
+        );
+        if (notAcknowledged.length > 0) {
+          setCancelledAlertOrders((prev) => {
+            const existingIds = prev.map((o) => o.id);
+            const fresh = notAcknowledged.filter((o) => !existingIds.includes(o.id));
+            return [...prev, ...fresh];
+          });
+          const orderLabel =
+            notAcknowledged.length === 1
+              ? `Order ${notAcknowledged[0].id}`
+              : `${notAcknowledged.length} orders`;
+          startCancellationSound(
+            "❌ Order Cancelled!",
+            user.role === "delivery"
+              ? `Customer cancelled ${orderLabel}. Stop the delivery!`
+              : `Customer cancelled ${orderLabel}.`
+          );
+        }
+      }
+    }
+
+    prevOrdersRef.current = orders;
+  }, [orders, user, token, acknowledgedCancelIds]);
+
+  const acknowledgeCancelAlert = useCallback((orderIds) => {
+    const ids = Array.isArray(orderIds) ? orderIds : [orderIds];
+    setAcknowledgedCancelIds((prev) => [...prev, ...ids]);
+    setCancelledAlertOrders((prev) => prev.filter((o) => !ids.includes(o.id)));
+    stopCancellationSound();
+  }, []);
+
   const todayOrders = useMemo(
     () => {
       const today = getLocalToday();
@@ -429,7 +533,7 @@ export function OrderProvider({ children }) {
     () => ({
       totalOrders: todayOrders.length,
       revenue: todayOrders.reduce((sum, o) => sum + (o.total || 0), 0),
-      activeDeliveries: todayOrders.filter((o) => o.status === "out_for_delivery").length,
+      activeDeliveries: 0,
       pending: todayOrders.filter((o) => o.status === "pending").length,
       preparing: todayOrders.filter((o) => o.status === "preparing").length,
       delivered: todayOrders.filter((o) => o.status === "delivered").length,
@@ -460,9 +564,12 @@ export function OrderProvider({ children }) {
         acknowledgedOrderIds,
         adminPendingOrders,
         deliveryPendingOrders,
+        cancelledAlertOrders,
         silenceNotification,
+        acknowledgeCancelAlert,
         addToast,
         updateOrderStatus,
+        cancelOrder,
         acceptDelivery,
         rejectDelivery,
         markDelivered,

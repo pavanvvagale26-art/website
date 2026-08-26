@@ -214,6 +214,7 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
         const map = new google.maps.Map(mapRef.current, {
           center,
           zoom: 13,
+          mapId: "sgs_tracking_map",
           mapTypeId: "roadmap",
           disableDefaultUI: true,
           zoomControl: true,
@@ -222,46 +223,34 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
           },
           fullscreenControl: false,
           gestureHandling: "cooperative",
-          styles: [
-            { elementType: "geometry", stylers: [{ color: "#f5f5f5" }] },
-            { elementType: "labels.icon", stylers: [{ visibility: "off" }] },
-            { elementType: "labels.text.fill", stylers: [{ color: "#616161" }] },
-            { elementType: "labels.text.stroke", stylers: [{ color: "#f5f5f5" }] },
-            { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
-            { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#e0e0e0" }] },
-            { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#e0e0e0" }] },
-            { featureType: "water", elementType: "geometry", stylers: [{ color: "#c9d8e8" }] },
-            { featureType: "poi", elementType: "geometry", stylers: [{ color: "#eeeeee" }] },
-            { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#e5f3e5" }] },
-          ],
         });
 
         mapInstanceRef.current = map;
 
         // Restaurant marker
-        new google.maps.Marker({
+        const restaurantImg = document.createElement("img");
+        restaurantImg.src = `data:image/svg+xml;charset=UTF-8,${RESTAURANT_PIN_SVG}`;
+        restaurantImg.style.width = "42px";
+        restaurantImg.style.height = "54px";
+        new google.maps.marker.AdvancedMarkerElement({
           position: { lat: RESTAURANT_COORDS.lat, lng: RESTAURANT_COORDS.lng },
           map,
           title: "SGS Restaurant",
-          icon: {
-            url: `data:image/svg+xml;charset=UTF-8,${RESTAURANT_PIN_SVG}`,
-            scaledSize: new google.maps.Size(42, 54),
-            anchor: new google.maps.Point(21, 54),
-          },
+          content: restaurantImg,
           zIndex: 5,
         });
 
         // Customer marker
         if (hasCustCoords) {
-          new google.maps.Marker({
+          const customerImg = document.createElement("img");
+          customerImg.src = `data:image/svg+xml;charset=UTF-8,${CUSTOMER_PIN_SVG}`;
+          customerImg.style.width = "42px";
+          customerImg.style.height = "54px";
+          new google.maps.marker.AdvancedMarkerElement({
             position: { lat: custLat, lng: custLng },
             map,
             title: "Your Location",
-            icon: {
-              url: `data:image/svg+xml;charset=UTF-8,${CUSTOMER_PIN_SVG}`,
-              scaledSize: new google.maps.Size(42, 54),
-              anchor: new google.maps.Point(21, 54),
-            },
+            content: customerImg,
             zIndex: 5,
           });
 
@@ -355,19 +344,18 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
 
     // Move or create scooter marker
     if (scooterMarkerRef.current) {
-      scooterMarkerRef.current.setPosition(dpPos);
+      scooterMarkerRef.current.position = dpPos;
     } else {
-      scooterMarkerRef.current = new google.maps.Marker({
+      const scooterImg = document.createElement("img");
+      scooterImg.src = `data:image/svg+xml;charset=UTF-8,${SCOOTER_SVG}`;
+      scooterImg.style.width = "58px";
+      scooterImg.style.height = "58px";
+      scooterMarkerRef.current = new google.maps.marker.AdvancedMarkerElement({
         position: dpPos,
         map,
         title: dpInfo.name || deliveryPartner || "Delivery Partner",
-        icon: {
-          url: `data:image/svg+xml;charset=UTF-8,${SCOOTER_SVG}`,
-          scaledSize: new google.maps.Size(58, 58),
-          anchor: new google.maps.Point(29, 44),
-        },
+        content: scooterImg,
         zIndex: 20,
-        animation: google.maps.Animation.DROP,
       });
 
       const iw = new google.maps.InfoWindow({

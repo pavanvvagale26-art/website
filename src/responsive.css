@@ -531,7 +531,29 @@ body {
     white-space: nowrap !important;
   }
 
-  /* ── 2. HERO BANNER MOBILE ── */
+  /* ── Floating Cart Bar: sit above bottom nav on mobile ── */
+  .floating-cart-bar {
+    bottom: 74px !important; /* 62px nav + 12px gap */
+    min-width: unset !important;
+    width: calc(100% - 24px) !important;
+    max-width: 100% !important;
+    border-radius: 16px !important;
+    padding: 12px 16px !important;
+  }
+
+  .fcb-label {
+    font-size: 0.78rem !important;
+  }
+
+  .fcb-price {
+    font-size: 0.78rem !important;
+  }
+
+  .fcb-view-text {
+    display: none !important;
+  }
+
+
   .hero-section {
     padding: 14px 8px 20px;
     background: linear-gradient(135deg, #f4e8d6 0%, #f8efdd 45%, #f2d8bc 100%);

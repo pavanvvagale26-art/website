@@ -630,6 +630,47 @@ app.post("/api/orders", authMiddleware, requireRole("customer", "admin"), orderC
   }
 });
 
+// ── POST & PATCH /api/orders/:id/cancel ─────────────────────────────────────────
+// Customer & Admin order cancellation handler
+const handleOrderCancel = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { phone } = req.body;
+
+    if (!/^ORD-\d+$/.test(id)) {
+      return res.status(400).json({ error: "Invalid order ID format" });
+    }
+
+    const order = await Order.findOne({ orderId: id });
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    if (order.status === "delivered" || order.status === "cancelled") {
+      return res.status(400).json({ error: `Cannot cancel order with status '${order.status}'` });
+    }
+
+    if (phone && order.phone && phone.trim() !== order.phone.trim()) {
+      return res.status(403).json({ error: "Phone number does not match order" });
+    }
+
+    order.status = "cancelled";
+    await order.save();
+
+    console.log(`❌  Order ${id} cancelled by customer/user`);
+    securityLog("ORDER_CANCELLED", { orderId: id, customer: order.customer });
+
+    const { _id, orderId, __v, ...rest } = order.toObject();
+    return res.status(200).json({ id: orderId, ...rest });
+  } catch (err) {
+    console.error("Cancel order error:", err.message);
+    return res.status(500).json({ error: "Failed to cancel order" });
+  }
+};
+
+app.post("/api/orders/:id/cancel", handleOrderCancel);
+app.patch("/api/orders/:id/cancel", handleOrderCancel);
+
 // ── POST /api/orders/:id/reject ───────────────────────────────────────────────
 app.post(
   "/api/orders/:id/reject",
@@ -700,6 +741,12 @@ const VALID_STATUSES = new Set([
 
 app.patch(
   "/api/orders/:id",
+  async (req, res, next) => {
+    if (req.body && req.body.status === "cancelled") {
+      return handleOrderCancel(req, res);
+    }
+    next();
+  },
   authMiddleware,
   requireRole("admin", "delivery"),
   async (req, res) => {

@@ -1220,6 +1220,153 @@ html {
   box-shadow: 0 2px 8px rgba(225, 6, 0, 0.5);
 }
 
+/* ── FLOATING CART BAR ── */
+.floating-cart-bar {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: linear-gradient(135deg, #1a1a1a 0%, #2d2d2d 100%);
+  color: #ffffff;
+  padding: 14px 20px;
+  border-radius: 50px;
+  cursor: pointer;
+  min-width: 300px;
+  max-width: 480px;
+  width: calc(100% - 48px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  animation: fcb-slide-up 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.floating-cart-bar:hover {
+  transform: translateX(-50%) translateY(-3px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.floating-cart-bar:active {
+  transform: translateX(-50%) scale(0.97);
+}
+
+.floating-cart-bar--bump {
+  animation: fcb-bump 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes fcb-slide-up {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(30px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+@keyframes fcb-bump {
+  0% {
+    transform: translateX(-50%) scale(1);
+  }
+
+  40% {
+    transform: translateX(-50%) scale(1.06);
+  }
+
+  70% {
+    transform: translateX(-50%) scale(0.97);
+  }
+
+  100% {
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+.fcb-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fcb-icon-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.fcb-cart-icon {
+  font-size: 1rem;
+  color: #fbbf24;
+}
+
+.fcb-count-pill {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  background: #e10600;
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  min-width: 17px;
+  height: 17px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  border: 1.5px solid #1a1a1a;
+  line-height: 1;
+}
+
+.fcb-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 0.01em;
+}
+
+.fcb-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fcb-price {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.fcb-view-text {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.75);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.fcb-arrow {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* ── END FLOATING CART BAR ── */
+
 .nav-menu a {
   text-decoration: none;
   color: #1f2432;
@@ -6204,10 +6351,13 @@ html {
 }
 
 @keyframes alertPulseBanner {
-  0%, 100% {
+
+  0%,
+  100% {
     box-shadow: 0 8px 25px rgba(244, 63, 94, 0.2);
     border-color: #fda4af;
   }
+
   50% {
     box-shadow: 0 12px 35px rgba(244, 63, 94, 0.4);
     border-color: #f43f5e;
@@ -6236,11 +6386,27 @@ html {
 }
 
 @keyframes bellSwing {
-  0%, 100% { transform: rotate(0deg); }
-  20% { transform: rotate(18deg); }
-  40% { transform: rotate(-18deg); }
-  60% { transform: rotate(10deg); }
-  80% { transform: rotate(-10deg); }
+
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  20% {
+    transform: rotate(18deg);
+  }
+
+  40% {
+    transform: rotate(-18deg);
+  }
+
+  60% {
+    transform: rotate(10deg);
+  }
+
+  80% {
+    transform: rotate(-10deg);
+  }
 }
 
 .alert-banner-text strong {
@@ -6305,12 +6471,14 @@ html {
 
 /* Responsive adjustment for alert banner */
 @media (max-width: 640px) {
+
   .admin-order-alert-banner,
   .delivery-order-alert-banner {
     flex-direction: column;
     align-items: flex-start;
     padding: 14px;
   }
+
   .alert-banner-actions {
     width: 100%;
     justify-content: flex-end;
@@ -6319,9 +6487,112 @@ html {
 
 
 
+/* ── CANCELLATION ALERT BANNER (Admin & Delivery) ───────────────────────── */
+.admin-cancel-alert-banner,
+.delivery-cancel-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  background: linear-gradient(135deg, #1a0000 0%, #3b0000 50%, #1a0000 100%);
+  border: 2px solid #ff4444;
+  border-radius: 16px;
+  box-shadow: 0 8px 30px rgba(255, 50, 50, 0.45);
+  animation: cancelPulseBanner 1.2s infinite ease-in-out;
+}
+
+@keyframes cancelPulseBanner {
+  0%, 100% {
+    box-shadow: 0 8px 30px rgba(255, 50, 50, 0.45);
+    border-color: #ff4444;
+  }
+  50% {
+    box-shadow: 0 14px 45px rgba(255, 50, 50, 0.75);
+    border-color: #ff0000;
+  }
+}
+
+.alert-cancel-pulse {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ff0000 0%, #cc0000 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  box-shadow: 0 4px 18px rgba(255, 0, 0, 0.55);
+  animation: cancelShake 0.5s infinite ease-in-out;
+  flex-shrink: 0;
+}
+
+@keyframes cancelShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px) rotate(-8deg); }
+  40% { transform: translateX(4px) rotate(8deg); }
+  60% { transform: translateX(-3px) rotate(-5deg); }
+  80% { transform: translateX(3px) rotate(5deg); }
+}
+
+.admin-cancel-alert-banner .alert-banner-text strong,
+.delivery-cancel-alert-banner .alert-banner-text strong {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #ff6666;
+  letter-spacing: 0.3px;
+}
+
+.admin-cancel-alert-banner .alert-banner-text p,
+.delivery-cancel-alert-banner .alert-banner-text p {
+  margin: 3px 0 0;
+  font-size: 0.84rem;
+  color: #ffaaaa;
+  font-weight: 500;
+}
+
+.cancel-alert-order-id {
+  display: inline-block;
+  background: rgba(255, 68, 68, 0.15);
+  border: 1px solid rgba(255, 68, 68, 0.3);
+  color: #ffcccc;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin: 2px 4px 2px 0;
+}
+
+.alert-dismiss-btn {
+  background: #ff0000;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 3px 12px rgba(255, 0, 0, 0.4);
+  font-weight: 700;
+}
+
+.alert-dismiss-btn:hover {
+  background: #cc0000;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(255, 0, 0, 0.55);
+}
+
+@media (max-width: 640px) {
+  .admin-cancel-alert-banner,
+  .delivery-cancel-alert-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px;
+  }
+}
+
 /* ============================================================
    ADMIN PANEL RESPONSIVE
    ============================================================ */
+
 
 /* --- Tablet (max-width: 1024px) --- */
 @media (max-width: 1024px) {
@@ -9611,6 +9882,17 @@ html {
   transform: translateY(-2px);
 }
 
+/* Spin keyframe for loading spinner */
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Order List */
 .myorders-list {
   display: flex;
@@ -10856,9 +11138,11 @@ html {
   0% {
     box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.4);
   }
+
   70% {
     box-shadow: 0 0 0 10px rgba(234, 88, 12, 0);
   }
+
   100% {
     box-shadow: 0 0 0 0 rgba(234, 88, 12, 0);
   }
@@ -11434,8 +11718,15 @@ html {
 }
 
 @keyframes slideDown {
-  from { opacity: 0; transform: translateY(-8px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* ── Map at top of order card ── */
@@ -14842,8 +15133,15 @@ html {
 }
 
 @keyframes bannerSlideIn {
-  from { opacity: 0; transform: translateY(20px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .img-live-floating-banner:hover {

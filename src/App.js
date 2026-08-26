@@ -15,6 +15,7 @@ import LoginModal from "./components/LoginModal";
 import CustomerAuthModal from "./components/CustomerAuthModal";
 import Toast from "./components/Toast";
 import LiveOrderFloatingBanner from "./components/LiveOrderFloatingBanner";
+import FloatingCartBar from "./components/FloatingCartBar";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import { CartProvider } from "./context/CartContext";
@@ -63,6 +64,7 @@ function App() {
                   <CustomerAuthModal />
                   <Toast />
                   <LiveOrderFloatingBanner />
+                  <FloatingCartBar />
                   <Routes>
                     {/* Public routes — auth pages */}
                     <Route path="/login" element={<Login />} />
