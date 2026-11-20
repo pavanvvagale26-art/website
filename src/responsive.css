@@ -1,0 +1,68 @@
+/* =========================================================== */
+/*   RESPONSIVE CSS — SGS GUNDU PALAV                          */
+/* =========================================================== */
+
+/* ---- TABLET (≤ 960px) ---- */
+@media (max-width: 960px) {
+  .hero-inner { grid-template-columns: 1fr; gap: 40px; text-align: center; }
+  .hero-sub { margin: 0 auto 36px; }
+  .hero-actions { justify-content: center; }
+  .hero-stats { justify-content: center; }
+  .hero-image-col { order: -1; }
+  .hero-img-wrap { max-width: 420px; margin: 0 auto; }
+  .hero-img-wrap img { height: 380px; }
+
+  .highlights-grid { grid-template-columns: repeat(2, 1fr); }
+  .about-story { grid-template-columns: 1fr; gap: 36px; }
+  .about-story-img img { height: 320px; }
+  .about-founders-grid { grid-template-columns: repeat(2, 1fr); }
+  .feature-grid { grid-template-columns: repeat(2, 1fr); }
+  .pack-banner { flex-direction: column; gap: 28px; text-align: center; padding: 36px; }
+  .pack-banner-img { width: 100%; max-width: 280px; align-self: center; }
+  .pack-banner-img img { height: 180px; }
+  .contact-grid { grid-template-columns: 1fr; }
+  .footer-inner { grid-template-columns: 1fr 1fr; gap: 32px; }
+  .gallery-masonry { columns: 3 180px; }
+}
+
+/* ---- MOBILE (≤ 750px) ---- */
+@media (max-width: 750px) {
+  .navbar-links { display: none; }
+  .navbar-cta { display: none !important; }
+  .navbar-mobile-toggle { display: flex; }
+
+  .hero-inner { padding: 40px 16px; }
+  .hero-img-wrap img { height: 300px; }
+  .hero-tagline { font-size: 1.85rem; }
+
+  .highlights-grid { grid-template-columns: 1fr; gap: 16px; }
+  .menu-preview-grid { grid-template-columns: repeat(2, 1fr); }
+  .about-founders-grid { grid-template-columns: repeat(2, 1fr); }
+  .feature-grid { grid-template-columns: 1fr; gap: 16px; }
+  .pack-banner { padding: 28px 20px; }
+  .pack-banner-text h3 { font-size: 1.2rem; }
+  .locations-grid { grid-template-columns: 1fr; }
+  .franchise-benefits { grid-template-columns: 1fr; }
+  .franchise-cta-box { padding: 36px 24px; }
+  .gallery-masonry { columns: 2 150px; }
+  .footer-inner { grid-template-columns: 1fr; gap: 28px; }
+  .footer-bottom { flex-direction: column; text-align: center; }
+  .section-title { font-size: 1.55rem; }
+  .page-section { padding: 60px 16px; }
+  .contact-form-box { padding: 24px 18px; }
+}
+
+/* ---- SMALL MOBILE (≤ 420px) ---- */
+@media (max-width: 420px) {
+  .navbar-inner { height: 62px; padding: 0 16px; }
+  .hero-tagline { font-size: 1.6rem; }
+  .menu-preview-grid { grid-template-columns: 1fr; }
+  .pack-grid { grid-template-columns: 1fr; }
+  .menu-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .about-founders-grid { grid-template-columns: 1fr; }
+  .btn-primary, .btn-outline { padding: 12px 22px; font-size: 0.82rem; }
+  .hero-actions { gap: 10px; }
+  .gallery-masonry { columns: 2 120px; gap: 10px; }
+  .franchise-cta-box { padding: 28px 16px; }
+  .scroll-top-btn { bottom: 16px; right: 14px; }
+}
