@@ -123,7 +123,8 @@ export default function Cart() {
     const script = document.createElement("script");
     script.id = GMAPS_ID;
     // Load Google Maps + Places (New) API once
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${process.env.REACT_APP_GOOGLE_MAPS_KEY}&libraries=places&loading=async`;
+    const mapsKey = process.env.REACT_APP_GOOGLE_MAPS_KEY || "AIzaSyDro2ptJvCKDUkwEQcZMA4gZ0RR1BGM2_g";
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${mapsKey}&libraries=places&loading=async`;
     script.async = true;
     script.defer = true;
     script.onload = () => setGmapsLoaded(true);
@@ -489,7 +490,7 @@ export default function Cart() {
       }
 
       const rzpOptions = {
-        key: process.env.REACT_APP_RAZORPAY_KEY_ID,
+        key: process.env.REACT_APP_RAZORPAY_KEY_ID || "rzp_test_TGDzz1hHLIoT47",
         amount,
         currency,
         name: "SGS Restaurant",
