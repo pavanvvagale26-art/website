@@ -54,8 +54,6 @@ export default function DeliveryPanel() {
     refreshOrders,
     deliveryPendingOrders,
     silenceNotification,
-    cancelledAlertOrders,
-    acknowledgeCancelAlert,
   } = useContext(OrderContext);
   const navigate = useNavigate();
 
@@ -277,34 +275,6 @@ export default function DeliveryPanel() {
               title="Silence Sound"
             >
               <FaVolumeMute /> Stop Ringing
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── CUSTOMER CANCELLATION ALERT BANNER (Delivery Partner) ── */}
-      {cancelledAlertOrders && cancelledAlertOrders.length > 0 && (
-        <div className="delivery-cancel-alert-banner">
-          <div className="alert-banner-left">
-            <span className="alert-cancel-pulse"><FaTimes /></span>
-            <div className="alert-banner-text">
-              <strong>⚠️ Customer Cancelled the Order! ({cancelledAlertOrders.length})</strong>
-              <p>
-                {cancelledAlertOrders.map((o) => (
-                  <span key={o.id} className="cancel-alert-order-id">{o.id} — {o.customer || "Customer"}</span>
-                ))}
-              </p>
-              <p style={{ fontSize: "0.82rem", marginTop: "4px", opacity: 0.85 }}>Please stop the delivery immediately and return to restaurant.</p>
-            </div>
-          </div>
-          <div className="alert-banner-actions">
-            <button
-              type="button"
-              className="alert-action-btn alert-dismiss-btn"
-              onClick={() => acknowledgeCancelAlert(cancelledAlertOrders.map((o) => o.id))}
-              title="Dismiss Alert"
-            >
-              <FaVolumeMute /> Dismiss & Stop Sound
             </button>
           </div>
         </div>

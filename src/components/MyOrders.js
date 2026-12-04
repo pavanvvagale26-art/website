@@ -65,12 +65,11 @@ const formatDateShort = (isoStr) => {
 
 export default function MyOrders() {
   const navigate = useNavigate();
-  const { updateOrderStatus, cancelOrder } = useContext(OrderContext);
+  const { orders, getCustomerOrders, updateOrderStatus } = useContext(OrderContext);
   const [phone, setPhone] = useState("");
   const [searchedPhone, setSearchedPhone] = useState("");
   const [customerOrders, setCustomerOrders] = useState([]);
   const [hasSearched, setHasSearched] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
   // Track which order cards have their items expanded
   const [expandedItems, setExpandedItems] = useState({});
 
@@ -86,51 +85,39 @@ export default function MyOrders() {
     }
   }, []);
 
-  // Fetch orders from backend by phone number — never clears existing orders during polling
+  // Fetch orders from backend and sync with local state when searchedPhone changes
   useEffect(() => {
     if (!searchedPhone) return;
 
     let isMounted = true;
-    let isFirstLoad = true;
+    const loadOrders = async () => {
+      // First, get any locally known orders
+      const localFiltered = getCustomerOrders(searchedPhone);
+      if (localFiltered.length > 0 && isMounted) {
+        setCustomerOrders(localFiltered);
+      }
 
-    const fetchOrdersByPhone = async () => {
-      // Only show loading spinner on first fetch, not on background polls
-      if (isFirstLoad && isMounted) setIsLoading(true);
-
+      // Then fetch latest directly from MongoDB Atlas by phone number
       try {
-        const res = await fetch(
-          `${API_URL}/orders/by-phone/${encodeURIComponent(searchedPhone)}`,
-          { cache: "no-store" }
-        );
+        const res = await fetch(`${API_URL}/orders/by-phone/${encodeURIComponent(searchedPhone)}`);
         if (res.ok) {
           const remoteOrders = await res.json();
           if (Array.isArray(remoteOrders) && isMounted) {
-            // Always replace with fresh data from server — server is source of truth
-            // Never show another customer's data: we query strictly by this phone number
             setCustomerOrders(remoteOrders);
           }
         }
       } catch (err) {
-        console.warn("Could not fetch orders by phone:", err.message);
-        // Do NOT clear existing orders on network error — keep showing last known state
-      } finally {
-        if (isFirstLoad && isMounted) {
-          setIsLoading(false);
-          isFirstLoad = false;
-        }
+        console.warn("Could not fetch remote orders by phone:", err.message);
       }
     };
 
-    fetchOrdersByPhone();
-    // Poll every 5 seconds to pick up status updates (reduced from 3s to ease server load)
-    const interval = setInterval(fetchOrdersByPhone, 5000);
+    loadOrders();
+    const interval = setInterval(loadOrders, 3000); // live polling for order status changes
     return () => {
       isMounted = false;
       clearInterval(interval);
     };
-  // Only re-run when the searched phone changes — NOT on every context update
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchedPhone, API_URL]);
+  }, [searchedPhone, orders, getCustomerOrders, API_URL]);
 
   const handleSearch = () => {
     if (!phone.trim() || !/^[6-9]\d{9}$/.test(phone.trim())) return;
@@ -279,13 +266,7 @@ export default function MyOrders() {
         {/* Results Screen */}
         {hasSearched && (
           <>
-            {isLoading ? (
-              <div className="myorders-empty">
-                <div style={{ fontSize: "2.5rem", marginBottom: "16px", animation: "spin 1s linear infinite", display: "inline-block" }}>⏳</div>
-                <h3 style={{ marginBottom: "8px" }}>Loading Your Orders…</h3>
-                <p>Fetching your order history, please wait.</p>
-              </div>
-            ) : customerOrders.length === 0 ? (
+            {customerOrders.length === 0 ? (
               <div className="myorders-empty">
                 <FaShoppingBag />
                 <h3>No Orders Found</h3>
@@ -572,22 +553,9 @@ export default function MyOrders() {
                         <div className="img-cancel-action-wrapper">
                           <button
                             className="img-cancel-order-full-btn"
-                            onClick={async () => {
+                            onClick={() => {
                               if (window.confirm("Are you sure you want to cancel this order?")) {
-                                setCustomerOrders((prev) =>
-                                  prev.map((o) =>
-                                    batch.some((b) => b.id === o.id)
-                                      ? { ...o, status: "cancelled" }
-                                      : o
-                                  )
-                                );
-                                for (const order of batch) {
-                                  if (cancelOrder) {
-                                    await cancelOrder(order.id, order.phone || searchedPhone);
-                                  } else {
-                                    await updateOrderStatus(order.id, "cancelled");
-                                  }
-                                }
+                                batch.forEach((order) => updateOrderStatus(order.id, "cancelled"));
                               }
                             }}
                           >

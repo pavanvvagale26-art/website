@@ -122,7 +122,7 @@ export default function Cart() {
     const script = document.createElement("script");
     script.id = GMAPS_ID;
     // Load Google Maps + Places (New) API once
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${process.env.REACT_APP_GOOGLE_MAPS_KEY}&libraries=places,marker&loading=async`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${process.env.REACT_APP_GOOGLE_MAPS_KEY}&libraries=places&loading=async`;
     script.async = true;
     script.defer = true;
     script.onload = () => setGmapsLoaded(true);
@@ -194,11 +194,6 @@ export default function Cart() {
       setIsSearching(false);
       return;
     }
-    // Guard: Google Maps not yet loaded
-    if (!gmapsLoaded || !window.google?.maps) {
-      setIsSearching(false);
-      return;
-    }
     setIsSearching(true);
     searchDebounceRef.current = setTimeout(async () => {
       const q = value.trim();
@@ -209,48 +204,25 @@ export default function Cart() {
         return;
       }
       try {
-        const placesLib = await window.google.maps.importLibrary("places");
-        const AutocompleteSuggestion = placesLib?.AutocompleteSuggestion;
-        if (AutocompleteSuggestion) {
-          const request = {
-            input: q,
-            language: "en",
-            region: "in",
-            // Bias results towards the restaurant / current map location
-            locationBias: {
-              center: custCoords
-                ? new window.google.maps.LatLng(custCoords.lat, custCoords.lng)
-                : new window.google.maps.LatLng(RESTAURANT_COORDS.lat, RESTAURANT_COORDS.lng),
-              radius: 50000,
-            },
-          };
-          const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
-          placesCache.current[q] = suggestions || [];
-          setSearchResults(suggestions || []);
-        } else if (window.google?.maps?.places?.AutocompleteService) {
-          const service = new window.google.maps.places.AutocompleteService();
-          service.getPlacePredictions(
-            { input: q, componentRestrictions: { country: "in" } },
-            (preds, status) => {
-              if (status === window.google.maps.places.PlacesServiceStatus.OK && preds) {
-                const adapted = preds.map((p) => ({
-                  placePrediction: {
-                    text: p.description,
-                    toPlace: () => ({
-                      fetchFields: async () => {},
-                      formattedAddress: p.description,
-                      location: { lat: () => RESTAURANT_COORDS.lat, lng: () => RESTAURANT_COORDS.lng },
-                      id: p.place_id,
-                    }),
-                  },
-                }));
-                setSearchResults(adapted);
-              }
-            }
-          );
-        }
+        // Requires Places API (New) enabled in Google Cloud Console
+        const { AutocompleteSuggestion } = window.google.maps.places;
+        const request = {
+          input: q,
+          language: "en",
+          region: "in",
+          // Bias results towards the restaurant / current map location
+          locationBias: {
+            center: custCoords
+              ? new window.google.maps.LatLng(custCoords.lat, custCoords.lng)
+              : new window.google.maps.LatLng(RESTAURANT_COORDS.lat, RESTAURANT_COORDS.lng),
+            radius: 50000,
+          },
+        };
+        const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+        placesCache.current[q] = suggestions || [];
+        setSearchResults(suggestions || []);
       } catch (err) {
-        console.error("Places Autocomplete error:", err);
+        console.error("Places Autocomplete (New) error:", err);
         setSearchResults([]);
       }
       setIsSearching(false);
@@ -300,7 +272,7 @@ export default function Cart() {
 
     let mapTimer = null;
 
-    mapTimer = setTimeout(async () => {
+    mapTimer = setTimeout(() => {
       if (!mapContainerRef.current || !window.google?.maps) return;
 
       const initialLat = custCoords?.lat || RESTAURANT_COORDS.lat;
@@ -309,36 +281,28 @@ export default function Cart() {
       const map = new window.google.maps.Map(mapContainerRef.current, {
         center: { lat: initialLat, lng: initialLng },
         zoom: custCoords ? 16 : 14,
-        mapId: "sgs_cart_map",
         zoomControl: true,
         streetViewControl: false,
         fullscreenControl: false,
         mapTypeControl: false,
       });
 
-      const markerPin = document.createElement("div");
-      markerPin.innerHTML = "📍";
-      markerPin.style.fontSize = "32px";
-      markerPin.style.cursor = "grab";
-
-      // importLibrary("marker") ensures AdvancedMarkerElement is available
-      // even when the script uses loading=async.
-      const { AdvancedMarkerElement } = await window.google.maps.importLibrary("marker");
-      const marker = new AdvancedMarkerElement({
+      const marker = new window.google.maps.Marker({
         position: { lat: initialLat, lng: initialLng },
         map,
-        gmpDraggable: true,
+        draggable: true,
+        animation: window.google.maps.Animation.DROP,
         title: "Drag to set delivery location",
-        content: markerPin,
       });
 
       markerRef.current = marker;
       mapInstanceRef.current = map;
 
-      // gmp-dragend — reverse-geocode to get address
-      marker.addListener("dragend", async (event) => {
-        const lat = event.latLng.lat();
-        const lng = event.latLng.lng();
+      // Dragend — reverse-geocode to get address
+      marker.addListener("dragend", async () => {
+        const pos = marker.getPosition();
+        const lat = pos.lat();
+        const lng = pos.lng();
         setCustCoords({ lat, lng });
         setLocationConfirmed(false);
         const geoResult = await reverseGeocode(lat, lng);
@@ -351,7 +315,7 @@ export default function Cart() {
       map.addListener("click", async (e) => {
         const lat = e.latLng.lat();
         const lng = e.latLng.lng();
-        marker.position = e.latLng;
+        marker.setPosition(e.latLng);
         setCustCoords({ lat, lng });
         setLocationConfirmed(false);
         const geoResult = await reverseGeocode(lat, lng);
@@ -369,25 +333,11 @@ export default function Cart() {
 
   // Sync Google Map view & marker when custCoords change externally (e.g. GPS detect)
   useEffect(() => {
-    if (
-      mapInstanceRef.current &&
-      markerRef.current &&
-      custCoords?.lat &&
-      custCoords?.lng &&
-      window.google?.maps
-    ) {
-      try {
-        const latLng = new window.google.maps.LatLng(custCoords.lat, custCoords.lng);
-        if (typeof markerRef.current.setPosition === "function") {
-          markerRef.current.setPosition(latLng);
-        } else {
-          markerRef.current.position = latLng;
-        }
-        mapInstanceRef.current.panTo(latLng);
-        mapInstanceRef.current.setZoom(16);
-      } catch (e) {
-        // Marker not yet ready — coords will be applied on map init
-      }
+    if (mapInstanceRef.current && markerRef.current && custCoords?.lat && custCoords?.lng) {
+      const latLng = new window.google.maps.LatLng(custCoords.lat, custCoords.lng);
+      markerRef.current.setPosition(latLng);
+      mapInstanceRef.current.panTo(latLng);
+      mapInstanceRef.current.setZoom(16);
     }
   }, [custCoords]);
 

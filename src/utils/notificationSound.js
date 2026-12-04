@@ -10,13 +10,7 @@ let titleFlashTimer = null;
 let originalTitle = typeof document !== "undefined" ? document.title : "SGS Restaurant";
 let activeDesktopNotification = null;
 
-// ── Cancel Sound (separate audio instance, plays once) ──────────────────────
-let cancelAudioInstance = null;
-let isCancelRinging = false;
-let cancelTitleFlashTimer = null;
-let cancelDesktopNotification = null;
-
-// Initialize or get the order notification audio element (ONLY /order.mp3)
+// Initialize or get the audio element (ONLY /order.mp3)
 function getAudio() {
   if (!audioInstance && typeof window !== "undefined") {
     audioInstance = new Audio("/order.mp3");
@@ -25,17 +19,6 @@ function getAudio() {
     audioInstance.volume = 1.0;
   }
   return audioInstance;
-}
-
-// Initialize or get the cancel audio element (ONLY /cancel.mp3)
-function getCancelAudio() {
-  if (!cancelAudioInstance && typeof window !== "undefined") {
-    cancelAudioInstance = new Audio("/cancel.mp3");
-    cancelAudioInstance.loop = false; // plays once by default
-    cancelAudioInstance.preload = "auto";
-    cancelAudioInstance.volume = 1.0;
-  }
-  return cancelAudioInstance;
 }
 
 // Request Desktop OS Notification permission
@@ -61,13 +44,6 @@ function attachGestureUnlock() {
         audio.play().catch(() => {});
       }
     }
-    if (isCancelRinging) {
-      const ca = getCancelAudio();
-      if (ca) {
-        ca.volume = 1.0;
-        ca.play().catch(() => {});
-      }
-    }
   };
 
   window.addEventListener("click", onUserGesture, { passive: true });
@@ -87,10 +63,6 @@ export function primeAudio() {
   const audio = getAudio();
   if (audio) {
     audio.load();
-  }
-  const ca = getCancelAudio();
-  if (ca) {
-    ca.load();
   }
   requestNotificationPermission();
 }
@@ -201,111 +173,6 @@ export function stopNotificationSound() {
 }
 
 /**
- * Play /cancel.mp3 once to alert admin / delivery partner about order cancellation.
- * @param {string} customTitle - Desktop notification title
- * @param {string} customBody - Desktop notification body
- */
-export function startCancellationSound(
-  customTitle = "❌ Order Cancelled!",
-  customBody = "A customer has cancelled their order."
-) {
-  const ca = getCancelAudio();
-  isCancelRinging = true;
-
-  if (ca) {
-    ca.loop = false;
-    ca.volume = 1.0;
-    ca.currentTime = 0;
-    const playPromise = ca.play();
-    if (playPromise !== undefined) {
-      playPromise.catch((err) => {
-        console.warn("Cancel audio autoplay blocked:", err.message);
-      });
-    }
-    // Auto-clear flag when track ends
-    ca.onended = () => {
-      isCancelRinging = false;
-    };
-  }
-
-  // Vibration pattern (distinct from new-order vibration)
-  if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-    try {
-      navigator.vibrate([500, 200, 500]);
-    } catch {}
-  }
-
-  // Native Desktop Notification
-  if (typeof window !== "undefined" && "Notification" in window) {
-    if (Notification.permission === "granted") {
-      try {
-        if (cancelDesktopNotification) {
-          cancelDesktopNotification.close();
-        }
-        cancelDesktopNotification = new Notification(customTitle, {
-          body: customBody,
-          icon: "/logo.png",
-          requireInteraction: true,
-          tag: "sgs-cancel-order-alert",
-        });
-        cancelDesktopNotification.onclick = () => {
-          window.focus();
-          cancelDesktopNotification.close();
-        };
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  // Tab title flash (distinct from new-order flash)
-  if (typeof document !== "undefined" && !cancelTitleFlashTimer) {
-    let state = false;
-    cancelTitleFlashTimer = setInterval(() => {
-      document.title = state ? "❌ ORDER CANCELLED!" : "⚠️ ACTION REQUIRED - SGS";
-      state = !state;
-    }, 800);
-    // Stop tab flash after 15 seconds automatically
-    setTimeout(() => {
-      stopCancellationSound();
-    }, 15000);
-  }
-}
-
-/**
- * Stop cancellation sound and alerts.
- */
-export function stopCancellationSound() {
-  const ca = getCancelAudio();
-  if (ca) {
-    try {
-      ca.pause();
-      ca.currentTime = 0;
-    } catch {
-      // ignore
-    }
-  }
-  isCancelRinging = false;
-
-  if (cancelTitleFlashTimer) {
-    clearInterval(cancelTitleFlashTimer);
-    cancelTitleFlashTimer = null;
-    if (typeof document !== "undefined") {
-      document.title = originalTitle || "SGS Restaurant";
-    }
-  }
-
-  if (cancelDesktopNotification) {
-    try {
-      cancelDesktopNotification.close();
-    } catch {
-      // ignore
-    }
-    cancelDesktopNotification = null;
-  }
-}
-
-/**
  * Check if the sound is currently playing.
  */
 export function isNotificationSoundPlaying() {
@@ -318,3 +185,4 @@ export function isNotificationSoundPlaying() {
 export function getCurrentSoundReasonId() {
   return currentReasonId;
 }
+
