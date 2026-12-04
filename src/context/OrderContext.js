@@ -1,10 +1,9 @@
 import React, { createContext, useState, useEffect, useCallback, useMemo, useContext } from "react";
 import { AuthContext } from "./AuthContext";
 import { startNotificationSound, stopNotificationSound } from "../utils/notificationSound";
+import { API_URL } from "../utils/api";
 
 export const OrderContext = createContext();
-
-const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
 // Helper to get today's date string in local time (not UTC)
 const getLocalToday = () => {

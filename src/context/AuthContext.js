@@ -1,9 +1,8 @@
 import React, { createContext, useState, useEffect, useCallback } from "react";
 import { stopNotificationSound } from "../utils/notificationSound";
+import { API_URL } from "../utils/api";
 
 export const AuthContext = createContext();
-
-const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
 // ─── STATIC_USERS has been REMOVED ───────────────────────────────────────────
 // Admin/delivery credentials are now validated server-side via env variables.
@@ -20,6 +19,7 @@ export function AuthProvider({ children }) {
     return localStorage.getItem("sgs_auth_token") || null;
   });
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [loginModalRole, setLoginModalRole] = useState("admin");
   const [showCustomerAuthModal, setShowCustomerAuthModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
@@ -337,6 +337,8 @@ export function AuthProvider({ children }) {
         logout,
         showLoginModal,
         setShowLoginModal,
+        loginModalRole,
+        setLoginModalRole,
         showCustomerAuthModal,
         setShowCustomerAuthModal,
         showDeliverySetup,

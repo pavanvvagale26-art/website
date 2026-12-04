@@ -1,9 +1,8 @@
 import React, { createContext, useState, useEffect, useContext, useCallback } from "react";
 import { AuthContext } from "./AuthContext";
+import { API_URL } from "../utils/api";
 
 export const GalleryContext = createContext();
-
-const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
 // Pre-seeded with existing gallery images from public/gallery/
 const initialGallery = Array.from({ length: 16 }, (_, i) => ({

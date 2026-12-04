@@ -1,4 +1,4 @@
-import React, { useState, useContext, useEffect } from "react";
+import React, { useState, useContext, useEffect, useRef } from "react";
 import { AuthContext } from "../context/AuthContext";
 import { MenuContext } from "../context/MenuContext";
 import { OrderContext } from "../context/OrderContext";
@@ -15,7 +15,7 @@ import { stopNotificationSound } from "../utils/notificationSound";
 import "../App.css";
 
 export default function AdminPanel() {
-  const { user, logout } = useContext(AuthContext);
+  const { user, logout, authLoading, setShowLoginModal, setLoginModalRole } = useContext(AuthContext);
   const { menu, addProduct, removeProduct, editProduct } = useContext(MenuContext);
   const {
     todayOrders,
@@ -31,8 +31,10 @@ export default function AdminPanel() {
   const [activeTab, setActiveTab] = useState("dashboard");
 
   const pendingOrders = adminPendingOrders || [];
+  const isLoggingOutRef = useRef(false);
 
   const handleLogout = () => {
+    isLoggingOutRef.current = true;
     stopNotificationSound();
     logout();
     navigate("/");
@@ -68,10 +70,11 @@ export default function AdminPanel() {
   const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
-    if (!user || user.role !== "admin") {
-      navigate("/");
+    if (!authLoading && !isLoggingOutRef.current && (!user || user.role !== "admin")) {
+      setLoginModalRole("admin");
+      setShowLoginModal(true);
     }
-  }, [user, navigate]);
+  }, [user, authLoading, setLoginModalRole, setShowLoginModal]);
 
   // Live clock
   useEffect(() => {
@@ -105,7 +108,36 @@ export default function AdminPanel() {
     }
   }, [activeTab, analytics.revenue, analytics.totalOrders]);
 
-  if (!user || user.role !== "admin") return null;
+  if (authLoading) return null;
+
+  if (!user || user.role !== "admin") {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", background: "#f8fafc" }}>
+        <div style={{ maxWidth: "420px", width: "100%", background: "#fff", borderRadius: "16px", padding: "32px", textAlign: "center", boxShadow: "0 10px 30px rgba(0,0,0,0.08)" }}>
+          <h2 style={{ marginBottom: "8px", color: "#1e293b" }}>Admin Panel</h2>
+          <p style={{ marginBottom: "20px", color: "#64748b", fontSize: "0.95rem" }}>
+            Please sign in with an Admin account to access this panel.
+          </p>
+          <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => { setLoginModalRole("admin"); setShowLoginModal(true); }}
+              style={{ background: "#e10600", color: "#fff", border: "none", borderRadius: "10px", padding: "10px 20px", fontWeight: 700, cursor: "pointer" }}
+            >
+              Sign In as Admin
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              style={{ background: "#e2e8f0", color: "#334155", border: "none", borderRadius: "10px", padding: "10px 20px", fontWeight: 600, cursor: "pointer" }}
+            >
+              Back to Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const handleImageUpload = (e) => {
     const file = e.target.files[0];

@@ -1,9 +1,8 @@
 import React, { createContext, useState, useEffect, useContext, useCallback } from "react";
 import { AuthContext } from "./AuthContext";
+import { API_URL } from "../utils/api";
 
 export const MenuContext = createContext();
-
-const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
 // Initial menu data as fallback (used when server is unreachable)
 const initialMenu = {

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { CartContext } from "../context/CartContext";
 import { OrderContext } from "../context/OrderContext";
 import { AuthContext } from "../context/AuthContext";
+import { API_URL } from "../utils/api";
 import {
   FaShoppingBag,
   FaCheckCircle,
@@ -461,8 +462,6 @@ export default function Cart() {
     }
 
     try {
-      const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
-
       // Step 1: Create order on backend — send items for server-side price recalculation from DB
       const orderRes = await fetch(`${API_URL}/create-order`, {
         method: "POST",

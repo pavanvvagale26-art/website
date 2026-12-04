@@ -11,6 +11,7 @@ import {
   FaUser, FaBell, FaVolumeMute, FaLock
 } from "react-icons/fa";
 import { stopNotificationSound, primeAudio, requestNotificationPermission } from "../utils/notificationSound";
+import { API_URL } from "../utils/api";
 import "../App.css";
 
 // ——— UPI CONFIG (same as customer checkout) ———
@@ -44,7 +45,7 @@ const openGoogleMapsRoute = (order) => {
 };
 
 export default function DeliveryPanel() {
-  const { user, token, logout, updateDeliveryLocation } = useContext(AuthContext);
+  const { user, token, logout, updateDeliveryLocation, authLoading, setShowLoginModal, setLoginModalRole } = useContext(AuthContext);
   const {
     todayOrders,
     acceptDelivery,
@@ -69,8 +70,7 @@ export default function DeliveryPanel() {
   );
   const watchIdRef = useRef(null);
   const lastSentTimeRef = useRef(0);
-
-  const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+  const isLoggingOutRef = useRef(false);
 
   // Detect if running on HTTP (geolocation blocked on mobile without HTTPS)
   const isHttp = typeof window !== "undefined" && window.location.protocol === "http:" && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1";
@@ -112,14 +112,15 @@ export default function DeliveryPanel() {
   useEffect(() => {
     primeAudio();
     requestNotificationPermission();
-    if (!user || user.role !== "delivery") {
-      navigate("/");
+    if (!authLoading && !isLoggingOutRef.current && (!user || user.role !== "delivery")) {
+      setLoginModalRole("delivery");
+      setShowLoginModal(true);
     }
     // Update notification permission state on mount
     if (typeof window !== "undefined" && "Notification" in window) {
       setNotifPermission(Notification.permission);
     }
-  }, [user, navigate]);
+  }, [user, authLoading, setLoginModalRole, setShowLoginModal]);
 
   // Orders accepted/being delivered by this delivery partner
   const myOrders = useMemo(() => {
@@ -216,7 +217,7 @@ export default function DeliveryPanel() {
         watchIdRef.current = null;
       }
     };
-  }, [user, token, activeDeliveries, updateDeliveryLocation, API_URL]);
+  }, [user, token, activeDeliveries, updateDeliveryLocation]);
 
   // Orders specifically assigned to THIS partner, OR unassigned out_for_delivery orders (safety net)
   const availableOrders = useMemo(() => {
@@ -242,9 +243,39 @@ export default function DeliveryPanel() {
   // Unhandled available orders awaiting response from global state
   const unhandledAvailableOrders = deliveryPendingOrders || [];
 
-  if (!user || user.role !== "delivery") return null;
+  if (authLoading) return null;
+
+  if (!user || user.role !== "delivery") {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", background: "#f8fafc" }}>
+        <div style={{ maxWidth: "420px", width: "100%", background: "#fff", borderRadius: "16px", padding: "32px", textAlign: "center", boxShadow: "0 10px 30px rgba(0,0,0,0.08)" }}>
+          <h2 style={{ marginBottom: "8px", color: "#1e293b" }}>Delivery Partner Panel</h2>
+          <p style={{ marginBottom: "20px", color: "#64748b", fontSize: "0.95rem" }}>
+            Please sign in with a Delivery Partner account to access this panel.
+          </p>
+          <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => { setLoginModalRole("delivery"); setShowLoginModal(true); }}
+              style={{ background: "#e10600", color: "#fff", border: "none", borderRadius: "10px", padding: "10px 20px", fontWeight: 700, cursor: "pointer" }}
+            >
+              Sign In as Delivery
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              style={{ background: "#e2e8f0", color: "#334155", border: "none", borderRadius: "10px", padding: "10px 20px", fontWeight: 600, cursor: "pointer" }}
+            >
+              Back to Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const handleLogout = () => {
+    isLoggingOutRef.current = true;
     stopNotificationSound();
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);

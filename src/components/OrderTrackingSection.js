@@ -6,6 +6,7 @@ import {
   FaExternalLinkAlt,
   FaPhone,
 } from "react-icons/fa";
+import { API_URL } from "../utils/api";
 import "../App.css";
 
 // SGS Restaurant coordinates (Bengaluru)
@@ -108,7 +109,6 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
   const custLng = info?.coords?.lng ? Number(info.coords.lng) : null;
   const hasCustCoords = !!(custLat && custLng);
 
-  const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
   const orderId = info?.id || info?.orderId || info?._id;
 
   // ─── Poll delivery partner GPS from Backend API (with local fallback) ─────────
@@ -188,7 +188,7 @@ export default function OrderTrackingSection({ info, deliveryPartner }) {
         console.error("Location poll error:", e);
       }
     }
-  }, [orderId, custLat, custLng, API_URL, deliveryPartner]);
+  }, [orderId, custLat, custLng, deliveryPartner]);
 
   useEffect(() => {
     pollLocation();

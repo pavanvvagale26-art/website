@@ -2,6 +2,7 @@ import React, { useContext, useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { OrderContext } from "../context/OrderContext";
 import OrderTrackingSection from "./OrderTrackingSection";
+import { API_URL } from "../utils/api";
 import {
   FaArrowLeft,
   FaPhone,
@@ -73,8 +74,6 @@ export default function MyOrders() {
   // Track which order cards have their items expanded
   const [expandedItems, setExpandedItems] = useState({});
 
-  const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
-
   // Auto-load if phone was previously saved
   useEffect(() => {
     const savedPhone = localStorage.getItem("sgs_customer_phone");
@@ -117,7 +116,7 @@ export default function MyOrders() {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [searchedPhone, orders, getCustomerOrders, API_URL]);
+  }, [searchedPhone, orders, getCustomerOrders]);
 
   const handleSearch = () => {
     if (!phone.trim() || !/^[6-9]\d{9}$/.test(phone.trim())) return;

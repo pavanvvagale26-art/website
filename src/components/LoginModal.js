@@ -9,13 +9,13 @@ import "../App.css";
 
 export default function LoginModal() {
   const {
-    showLoginModal, setShowLoginModal, login,
+    showLoginModal, setShowLoginModal, loginModalRole, login,
     showDeliverySetup, completeDeliveryLogin, cancelDeliverySetup, loading: authLoading
   } = useContext(AuthContext);
   const navigate = useNavigate();
 
   // Login fields
-  const [loginRole, setLoginRole] = useState("admin"); // "admin" | "delivery"
+  const [loginRole, setLoginRole] = useState(loginModalRole || "admin"); // "admin" | "delivery"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -71,6 +71,14 @@ export default function LoginModal() {
   useEffect(() => {
     if (showDeliverySetup) requestLocation();
   }, [showDeliverySetup, requestLocation]);
+
+  // Sync active tab with requested modal role when opened
+  useEffect(() => {
+    if (showLoginModal && loginModalRole) {
+      setLoginRole(loginModalRole);
+      setError("");
+    }
+  }, [showLoginModal, loginModalRole]);
 
   if (!showLoginModal && !showDeliverySetup) return null;
 

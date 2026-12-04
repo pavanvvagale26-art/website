@@ -10,6 +10,8 @@ import {
   FaUtensils,
   FaImages,
   FaPhoneAlt,
+  FaUserShield,
+  FaTruck,
 } from "react-icons/fa";
 import { CartContext } from "../context/CartContext";
 import { AuthContext } from "../context/AuthContext";
@@ -19,7 +21,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const { cart } = useContext(CartContext);
-  const { user, setShowCustomerAuthModal, logout } = useContext(AuthContext);
+  const { user, setShowCustomerAuthModal, setShowLoginModal, setLoginModalRole, logout } = useContext(AuthContext);
 
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const dropdownRef = useRef(null);
@@ -63,6 +65,17 @@ export default function Navbar() {
       setShowCustomerAuthModal(true);
     } else {
       setShowProfileDropdown((prev) => !prev);
+    }
+  };
+
+  const handleStaffPanelClick = () => {
+    if (user?.role === "admin") {
+      navigate("/admin");
+    } else if (user?.role === "delivery") {
+      navigate("/delivery");
+    } else {
+      setLoginModalRole("admin");
+      setShowLoginModal(true);
     }
   };
 
@@ -148,12 +161,48 @@ export default function Navbar() {
                   </div>
                 </div>
                 <div className="nav-profile-dropdown-divider" />
+                {user.role === "admin" && (
+                  <button
+                    className="nav-dropdown-logout"
+                    style={{ color: "#1e293b" }}
+                    onClick={() => { setShowProfileDropdown(false); navigate("/admin"); }}
+                  >
+                    <FaUserShield /> Admin Panel
+                  </button>
+                )}
+                {user.role === "delivery" && (
+                  <button
+                    className="nav-dropdown-logout"
+                    style={{ color: "#1e293b" }}
+                    onClick={() => { setShowProfileDropdown(false); navigate("/delivery"); }}
+                  >
+                    <FaTruck /> Delivery Panel
+                  </button>
+                )}
                 <button className="nav-dropdown-logout" onClick={handleLogout}>
                   <FaSignOutAlt /> Log Out
                 </button>
               </div>
             )}
           </div>
+
+          {/* Staff / Admin & Delivery Panel Login Button */}
+          <button
+            className="admin-icon-btn"
+            onClick={handleStaffPanelClick}
+            title={
+              user?.role === "admin"
+                ? "Open Admin Panel"
+                : user?.role === "delivery"
+                ? "Open Delivery Panel"
+                : "Admin & Delivery Login"
+            }
+          >
+            <FaUserShield />
+            {(user?.role === "admin" || user?.role === "delivery") && (
+              <span className="admin-online-dot"></span>
+            )}
+          </button>
         </div>
       </nav>
 

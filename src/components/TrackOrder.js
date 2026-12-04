@@ -13,6 +13,7 @@ import {
 } from "react-icons/fa";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { API_URL } from "../utils/api";
 import "../App.css";
 
 // Fix Leaflet default marker icons
@@ -72,7 +73,6 @@ export default function TrackOrder() {
   const total = batch ? batch.reduce((sum, o) => sum + (o.total || 0), 0) : 0;
   const itemNames = batch ? batch.map((o) => o.item).join(", ") : "";
 
-  const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
   const firstOrderId = batch && batch.length > 0 ? (batch[0].id || batch[0].orderId) : null;
 
   // Poll delivery partner location from backend API or localStorage
@@ -140,7 +140,7 @@ export default function TrackOrder() {
         console.error("Error polling delivery location:", e);
       }
     }
-  }, [customerInfo, firstOrderId, API_URL]);
+  }, [customerInfo, firstOrderId]);
 
   // Start polling every 3 seconds
   useEffect(() => {
